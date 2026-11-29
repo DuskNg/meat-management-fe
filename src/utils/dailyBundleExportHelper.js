@@ -2015,6 +2015,12 @@ export const exportDailyReportBundle = async ({
     let finalCustomers = customers;
     let supplierDailyData = { transactions: [], payments: [] };
 
+    let allHistoryTransactions = Array.isArray(finalTransactions) ? finalTransactions : null;
+    const hasPastDaysInPassedTx = Array.isArray(finalTransactions) && finalTransactions.some((t) => {
+      const k = toDateKey(t?.date);
+      return k && k !== dateStr;
+    });
+
     const promises = [];
     promises.push(
       api.get('/suppliers/daily-imports', { params: { date: dateStr } })
@@ -2027,15 +2033,19 @@ export const exportDailyReportBundle = async ({
           console.warn('Lỗi tải nhập hàng NCC trong ngày:', err);
         })
     );
-    if (!finalTransactions) {
+    if (!finalTransactions || !hasPastDaysInPassedTx) {
+      // Tải song song lịch sử giao dịch 1 lần duy nhất thay vì gọi 2 lần nối tiếp
       promises.push(
-        api.get('/transactions', { params: { date: dateStr } })
+        api.get('/transactions')
           .then((res) => {
-            finalTransactions = res.data?.data || [];
+            const list = res.data?.data || [];
+            if (!finalTransactions) finalTransactions = list;
+            allHistoryTransactions = list;
           })
           .catch((err) => {
-            console.warn('Lỗi tải giao dịch trong ngày:', err);
-            finalTransactions = [];
+            console.warn('Lỗi tải lịch sử giao dịch:', err);
+            if (!finalTransactions) finalTransactions = [];
+            if (!allHistoryTransactions) allHistoryTransactions = finalTransactions;
           })
       );
     }
@@ -2071,24 +2081,7 @@ export const exportDailyReportBundle = async ({
     finalTransactions = Array.isArray(finalTransactions) ? finalTransactions : [];
     finalPayments = Array.isArray(finalPayments) ? finalPayments : [];
     finalCustomers = Array.isArray(finalCustomers) ? finalCustomers : [];
-
-    // Đảm bảo có đủ toàn bộ lịch sử giao dịch cho phân tích khách quen (5 buổi gần nhất)
-    let allHistoryTransactions = finalTransactions;
-    const hasPastDays = finalTransactions.some((t) => {
-      const k = toDateKey(t?.date);
-      return k && k !== dateStr;
-    });
-
-    if (!hasPastDays) {
-      try {
-        const fullTxRes = await api.get('/transactions');
-        if (fullTxRes.data?.data && Array.isArray(fullTxRes.data.data)) {
-          allHistoryTransactions = fullTxRes.data.data;
-        }
-      } catch (txErr) {
-        console.warn('Không thể tải toàn bộ lịch sử, sử dụng danh sách hiện tại:', txErr);
-      }
-    }
+    allHistoryTransactions = Array.isArray(allHistoryTransactions) ? allHistoryTransactions : finalTransactions;
 
     // 2. Tạo Ảnh 1: Báo cáo công nợ & thu tiền trong ngày
     onProgress?.('Đang tạo ảnh 1/4: Báo cáo công nợ ngày...');

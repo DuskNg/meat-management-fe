@@ -11,6 +11,7 @@ import {
   Platform,
   Alert,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -35,6 +36,7 @@ import EditPaymentModal from '../src/components/EditPaymentModal';
 import EditReturnGoodsModal from '../src/components/EditReturnGoodsModal';
 import CustomerDebtHistoryModal from '../src/components/CustomerDebtHistoryModal';
 import DailyReportModal from '../src/components/DailyReportModal';
+import DailyBundlePreviewModal from '../src/components/DailyBundlePreviewModal';
 import EmployeeDailyDebtModal from '../src/components/EmployeeDailyDebtModal';
 import AddBadDebtModal from '../src/components/AddBadDebtModal';
 import AddSupplierModal from '../src/components/AddSupplierModal';
@@ -136,6 +138,8 @@ const getDaysInMonthFromStr = (monthStr) => {
 export default function DashboardScreen() {
   const router = useRouter();
   const auth = useAuthStore();
+  const { width: windowWidth } = useWindowDimensions();
+  const isDesktop = Platform.OS === 'web' && windowWidth >= 1024;
   const { setLock, removeLock, getLock, syncLocks } = useLockStore();
   const params = useLocalSearchParams();
   const modalRef = useRef(null);
@@ -155,6 +159,18 @@ export default function DashboardScreen() {
   const editPaymentModalRef = useRef(null);
   const editReturnGoodsModalRef = useRef(null);
   const dailyReportModalRef = useRef(null);
+  const dailyBundlePreviewModalRef = useRef(null);
+
+  const handleOpenDailyBundlePreview = () => {
+    const now = new Date();
+    const todayStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    dailyBundlePreviewModalRef.current?.open({
+      selectedDate: todayStr,
+      transactions: transactionsResponse?.data || null,
+      payments: paymentsResponse?.data || null,
+      customers,
+    });
+  };
   const addBadDebtModalRef = useRef(null); // Modal thêm bản ghi nợ xấu mới
   const addSupplierModalRef = useRef(null);
   const supplierDebtModalRef = useRef(null);
@@ -545,19 +561,10 @@ export default function DashboardScreen() {
         if (customerUpdateTimer) clearTimeout(customerUpdateTimer);
         customerUpdateTimer = setTimeout(() => {
           console.log('[SOCKET] Nhận thông báo cập nhật khách hàng/ghi nợ:', data);
-          const isOnCustomerDetailPage =
-            typeof window !== 'undefined' &&
-            window.location &&
-            window.location.pathname &&
-            window.location.pathname.startsWith('/customer/');
-
           refetch();
           refetchBad();
-          // Tránh kéo toàn bộ lịch sử toàn hệ thống khi đang ở màn hình chi tiết 1 khách hàng
-          if (!isOnCustomerDetailPage) {
-            refetchPayments();
-            refetchTransactions();
-          }
+          refetchPayments();
+          refetchTransactions();
           customerDebtHistoryModalRef.current?.refresh();
           employeeDailyDebtModalRef.current?.refresh();
         }, 400);
@@ -1184,13 +1191,100 @@ export default function DashboardScreen() {
       return a.name.localeCompare(b.name, 'vi');
     });
 
-  const renderSupplierItem = ({ item }) => {
+  const renderSupplierItem = ({ item, index }) => {
     const hasDebt = item.debt > 0;
     const firstLetter = (item.name || 'S').trim().charAt(0).toUpperCase();
 
     // Xác định màu sắc tươi sáng cho nhà cung cấp
     const avatarBg = '#FFE4E6';
     const avatarText = '#9F1239';
+
+    if (isDesktop) {
+      return (
+        <View
+          style={[
+            styles.pcTableRow,
+            index % 2 === 1 && styles.pcTableRowAlt,
+          ]}
+        >
+          <Text style={styles.pcColStt}>{index + 1}</Text>
+
+          <TouchableOpacity
+            style={styles.pcColCustomer}
+            onPress={() => {
+              setSelectedSupplier(item);
+              supplierHistoryModalRef.current?.open(item);
+            }}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.pcAvatar, { backgroundColor: avatarBg }]}>
+              <Text style={[styles.pcAvatarText, { color: avatarText }]}>{firstLetter}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.pcCustomerName} numberOfLines={1}>{item.name}</Text>
+              <Text style={styles.pcCustomerPhone} numberOfLines={1}>
+                {item.phone ? `📞 ${item.phone}` : 'Chưa có SĐT'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <View style={styles.pcColDebt}>
+            {hasDebt ? (
+              <Text style={[styles.pcDebtAmount, { color: '#9F1239' }]} numberOfLines={1}>
+                {formatCurrency(item.debt)}
+              </Text>
+            ) : (
+              <View style={styles.noDebtBadge}>
+                <Text style={styles.noDebtBadgeText}>Đã trả đủ ✅</Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.pcColSupplierActions}>
+            <TouchableOpacity
+              style={styles.viewDebtBtn}
+              onPress={() => {
+                setSelectedSupplier(item);
+                supplierHistoryModalRef.current?.open(item);
+              }}
+              activeOpacity={0.6}
+            >
+              <Text style={styles.viewDebtBtnText}>👁️ Lịch sử</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.addDebtBtn}
+              onPress={() => {
+                setSelectedSupplier(item);
+                supplierDebtModalRef.current?.open(item);
+              }}
+              activeOpacity={0.6}
+            >
+              <Text style={styles.addDebtBtnText}>📥 Nhập hàng</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.payBadDebtBtn, !hasDebt && styles.payBadDebtBtnDisabled]}
+              onPress={() => {
+                setSelectedSupplier(item);
+                supplierPaymentModalRef.current?.open(item.debt || '', item);
+              }}
+              activeOpacity={0.6}
+              disabled={!hasDebt}
+            >
+              <Text style={[styles.payBadDebtBtnText, !hasDebt && styles.payBadDebtBtnTextDisabled]}>
+                💵 Trả tiền
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.deleteSupplierBtn}
+              onPress={() => confirmDeleteSupplier(item)}
+              activeOpacity={0.6}
+            >
+              <Text style={styles.deleteSupplierBtnText}>🗑️ Xóa</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
 
     return (
       <View
@@ -1719,7 +1813,7 @@ export default function DashboardScreen() {
     setSelectedRevenueMonth(`${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`);
   };
 
-  const renderCustomerItem = ({ item }) => {
+  const renderCustomerItem = ({ item, index }) => {
     const hasDebt = item.debt > 0;
     const isBadDebtCustomer = item.isBadDebt === true;
     // Nhân viên là tài khoản có workspaceMember (thành viên workspace của chủ)
@@ -1738,6 +1832,151 @@ export default function DashboardScreen() {
     const activeLock = getLock('CUSTOMER', item.id);
     const isLockedByOther = activeLock && activeLock.userId !== auth.user?.id;
 
+    // Giao diện Bảng ngang cô đọng dành riêng cho màn hình PC rộng (>= 1024px)
+    if (isDesktop && !isBadDebtCustomer) {
+      return (
+        <View
+          style={[
+            styles.pcTableRow,
+            index % 2 === 1 && styles.pcTableRowAlt,
+            activeMenuId === item.id && { zIndex: 100, elevation: 100 },
+          ]}
+        >
+          {isLockedByOther ? (
+            <ResourceLockOverlay lockInfo={activeLock} borderRadius={8} />
+          ) : null}
+
+          <Text style={styles.pcColStt}>{index + 1}</Text>
+
+          <TouchableOpacity
+            style={styles.pcColCustomer}
+            onPress={() => {
+              setSelectedCustomerId(item.id);
+              if (isEmployee) {
+                debtModalRef.current?.open();
+              } else {
+                customerDebtHistoryModalRef.current?.open(item);
+              }
+            }}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.pcAvatar, { backgroundColor: avatarBg }]}>
+              <Text style={[styles.pcAvatarText, { color: avatarText }]}>{firstLetter}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.pcCustomerName} numberOfLines={1}>{item.name}</Text>
+              <Text style={styles.pcCustomerPhone} numberOfLines={1}>
+                {item.phone ? `📞 ${item.phone}` : 'Chưa có SĐT'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          {!isEmployee && (
+            <View style={styles.pcColDebt}>
+              {hasDebt ? (
+                <Text style={styles.pcDebtAmount} numberOfLines={1}>{formatCurrency(item.debt)}</Text>
+              ) : (
+                <View style={styles.noDebtBadge}>
+                  <Text style={styles.noDebtBadgeText}>Hết nợ ✅</Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          <View style={styles.pcColSupplierActions}>
+            {isEmployee ? (
+              <TouchableOpacity
+                style={styles.addDebtBtn}
+                onPress={() => {
+                  setSelectedCustomerId(item.id);
+                  debtModalRef.current?.open();
+                }}
+                activeOpacity={0.6}
+              >
+                <Text style={styles.addDebtBtnText}>Ghi nợ</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.viewDebtBtn}
+                  onPress={() => {
+                    setSelectedCustomerId(item.id);
+                    customerDebtHistoryModalRef.current?.open(item);
+                  }}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.viewDebtBtnText}>Xem nợ</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.addDebtBtn}
+                  onPress={() => {
+                    setSelectedCustomerId(item.id);
+                    debtModalRef.current?.open();
+                  }}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.addDebtBtnText}>Ghi nợ</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.returnGoodsBtn}
+                  onPress={() => {
+                    setSelectedCustomerId(item.id);
+                    returnGoodsModalRef.current?.open(item);
+                  }}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.returnGoodsBtnText}>Trả hàng</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.exportDebtBtn}
+                  onPress={() => exportDebtModalRef.current?.open(item)}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.exportDebtBtnText}>Xuất nợ</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {!isEmployee && (
+              <View style={styles.actionMenuContainer}>
+                <TouchableOpacity
+                  style={styles.threeDotsBtn}
+                  onPress={() => setActiveMenuId(activeMenuId === item.id ? null : item.id)}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.threeDotsText}>⋮</Text>
+                </TouchableOpacity>
+
+                {activeMenuId === item.id && (
+                  <View style={styles.dropdownMenu}>
+                    <TouchableOpacity
+                      style={styles.dropdownItem}
+                      onPress={() => {
+                        setActiveMenuId(null);
+                        editCustomerModalRef.current?.open(item);
+                      }}
+                    >
+                      <Text style={styles.dropdownItemText}>✏️ Sửa</Text>
+                    </TouchableOpacity>
+                    <View style={styles.menuDivider} />
+                    <TouchableOpacity
+                      style={styles.dropdownItem}
+                      onPress={() => {
+                        setActiveMenuId(null);
+                        confirmDeleteCustomer(item.id, item.name);
+                      }}
+                    >
+                      <Text style={[styles.dropdownItemText, styles.deleteText]}>🗑️ Xóa</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        </View>
+      );
+    }
+
     return (
       <View
         style={[
@@ -1755,10 +1994,17 @@ export default function DashboardScreen() {
           <ResourceLockOverlay lockInfo={activeLock} borderRadius={12} />
         ) : null}
         <View style={styles.customerCardClickable}>
-          {/* PHẦN TRÊN: Thông tin khách hàng và dư nợ (Click để xem chi tiết) */}
+          {/* PHẦN TRÊN: Thông tin khách hàng và dư nợ (Click để mở lịch sử công nợ) */}
           <TouchableOpacity
             style={styles.cardHeaderTouchable}
-            onPress={() => router.push(`/customer/${item.id}`)}
+            onPress={() => {
+              setSelectedCustomerId(item.id);
+              if (isEmployee) {
+                debtModalRef.current?.open();
+              } else {
+                customerDebtHistoryModalRef.current?.open(item);
+              }
+            }}
             activeOpacity={0.7}
           >
             <View style={styles.cardHeaderSection}>
@@ -1979,7 +2225,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-        <View style={styles.contentWrapper}>
+        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER đơn giản: Nút Logout bên trái, Profile chủ tài khoản bên phải (Avatar bên trái Tên) */}
           <View style={styles.header}>
             <TouchableOpacity
@@ -2377,7 +2623,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFBEB" />
 
-        <View style={styles.contentWrapper}>
+        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER nợ xấu: tông màu cam/vàng pastel */}
           <View style={[styles.header, styles.headerBadDebt]}>
             <TouchableOpacity
@@ -2446,7 +2692,7 @@ export default function DashboardScreen() {
               data={filteredBadCustomers}
               renderItem={renderCustomerItem}
               keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
+              contentContainerStyle={isDesktop ? styles.pcListContent : styles.listContent}
               refreshing={isRefetchingBad}
               onRefresh={refetchBad}
               CellRendererComponent={CustomCellRenderer}
@@ -2581,7 +2827,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor="#EEF2F6" />
 
-        <View style={styles.contentWrapper}>
+        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER nhân viên: Indigo pastel nhạt */}
           <View style={[styles.header, styles.headerEmployee]}>
             <TouchableOpacity
@@ -2697,7 +2943,7 @@ export default function DashboardScreen() {
               data={filteredEmployees}
               renderItem={renderEmployeeItem}
               keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
+              contentContainerStyle={isDesktop ? styles.pcListContent : styles.listContent}
               refreshing={isLoadingEmployees}
               onRefresh={refetchEmployees}
               CellRendererComponent={CustomCellRenderer}
@@ -2789,7 +3035,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFF1F1" />
 
-        <View style={styles.contentWrapper}>
+        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER nhà cung cấp: tông màu đỏ pastel nhạt */}
           <View style={[styles.header, styles.headerSupplier]}>
             <TouchableOpacity
@@ -2815,6 +3061,39 @@ export default function DashboardScreen() {
             </TouchableOpacity>
           </View>
 
+          <View style={isDesktop ? styles.desktopBodyLayout : { flex: 1 }}>
+            {isDesktop && (
+              <ScrollView style={styles.desktopSidebarLeft} showsVerticalScrollIndicator={false}>
+                <Text style={styles.desktopSidebarTitle}>🔄 CHUYỂN MÀN HÌNH</Text>
+                <TouchableOpacity
+                  style={styles.pcQuickActionBtn}
+                  onPress={() => router.replace({ pathname: '/', params: { view: 'customers' } })}
+                >
+                  <Text style={styles.pcQuickActionIcon}>👥</Text>
+                  <Text style={styles.pcQuickActionLabel}>Công nợ khách</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.pcQuickActionBtn, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}
+                  activeOpacity={1}
+                >
+                  <Text style={styles.pcQuickActionIcon}>🚚</Text>
+                  <Text style={[styles.pcQuickActionLabel, { color: '#9F1239', fontWeight: '800' }]}>Quản lý tiền hàng</Text>
+                </TouchableOpacity>
+
+                <View style={styles.pcSidebarDivider} />
+                <Text style={styles.desktopSidebarTitle}>⚡ TÁC VỤ TIỀN HÀNG</Text>
+                <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => addSupplierModalRef.current?.open()}>
+                  <Text style={styles.pcQuickActionIcon}>➕</Text>
+                  <Text style={styles.pcQuickActionLabel}>Thêm nhà cung cấp</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => profitManagementModalRef.current?.open()}>
+                  <Text style={styles.pcQuickActionIcon}>📈</Text>
+                  <Text style={styles.pcQuickActionLabel}>Đối soát lãi / lỗ</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            )}
+
+            <View style={isDesktop ? styles.desktopMainCol : { flex: 1 }}>
           {/* TỔNG TIỀN NỢ NHÀ CUNG CẤP */}
           <View style={styles.summaryCardSupplier}>
             <Text style={styles.summaryLabelSupplier}>📦 TỔNG NỢ LÒ / NHÀ CUNG CẤP:</Text>
@@ -2871,10 +3150,21 @@ export default function DashboardScreen() {
               data={filteredSuppliers}
               renderItem={renderSupplierItem}
               keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
+              contentContainerStyle={isDesktop ? styles.pcListContent : styles.listContent}
               refreshing={isRefetchingSuppliers}
               onRefresh={refetchSuppliers}
               CellRendererComponent={CustomCellRenderer}
+              stickyHeaderIndices={isDesktop && filteredSuppliers.length > 0 ? [0] : undefined}
+              ListHeaderComponent={
+                isDesktop && filteredSuppliers.length > 0 ? (
+                  <View style={styles.pcTableHeader}>
+                    <Text style={[styles.pcTableHeaderText, styles.pcColStt]}>#</Text>
+                    <Text style={[styles.pcTableHeaderText, styles.pcColCustomer]}>NHÀ CUNG CẤP</Text>
+                    <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>NỢ PHẢI TRẢ</Text>
+                    <Text style={[styles.pcTableHeaderText, styles.pcColSupplierActions, { textAlign: 'center' }]}>THAO TÁC</Text>
+                  </View>
+                ) : null
+              }
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <Text style={styles.emptyText}>Chưa có nhà cung cấp nào. Hãy nhấn nút dưới đáy để thêm!</Text>
@@ -2882,6 +3172,40 @@ export default function DashboardScreen() {
               }
             />
           )}
+            </View>
+
+            {isDesktop && (
+              <ScrollView style={styles.desktopSidebarRight} showsVerticalScrollIndicator={false}>
+                <Text style={styles.desktopSidebarTitle}>📦 TỔNG QUAN TIỀN HÀNG</Text>
+                <View style={styles.pcStatCardRed}>
+                  <Text style={styles.pcStatCardLabel}>Tổng nợ lò / NCC</Text>
+                  <Text style={[styles.pcStatCardValGreen, { color: '#9F1239' }]}>{formatCurrency(totalSupplierDebt)}</Text>
+                </View>
+
+                <View style={styles.pcSidebarDivider} />
+                <Text style={styles.desktopSidebarTitle}>🔥 TOP LÒ ĐANG NỢ</Text>
+                {(suppliers || [])
+                  .filter((s) => parseFloat(s.debt || 0) > 0)
+                  .sort((a, b) => parseFloat(b.debt || 0) - parseFloat(a.debt || 0))
+                  .slice(0, 8)
+                  .map((s, idx) => (
+                    <TouchableOpacity
+                      key={s.id}
+                      style={styles.pcTopDebtorRow}
+                      onPress={() => {
+                        setSelectedSupplier(s);
+                        supplierHistoryModalRef.current?.open(s);
+                      }}
+                    >
+                      <Text style={styles.pcTopDebtorName} numberOfLines={1}>
+                        {idx + 1}. {s.name}
+                      </Text>
+                      <Text style={[styles.pcTopDebtorDebt, { color: '#9F1239' }]}>{formatCurrency(s.debt)}</Text>
+                    </TouchableOpacity>
+                  ))}
+              </ScrollView>
+            )}
+          </View>
         </View>
 
         <ProfileModal ref={profileModalRef} />
@@ -2958,7 +3282,7 @@ export default function DashboardScreen() {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      <View style={styles.contentWrapper}>
+      <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
         {/* HEADER đơn giản: Nút Quay lại bên trái, Profile chủ tài khoản bên phải (Avatar bên trái Tên) */}
         <View style={styles.header}>
           <TouchableOpacity
@@ -3036,585 +3360,778 @@ export default function DashboardScreen() {
 
         {/* Toàn bộ thông báo (Hẹn ngày, Lịch giá thịt, Báo hàng, Tiền trả trong ngày, Lương, Định kỳ) đã được gom vào nút 🔔 trên Header */}
 
-        {/* TỔNG TIỀN NỢ & KINH DOANH: Chỉ hiện với chủ tài khoản, ẩn với tài khoản thành viên */}
-        {!auth.user?.workspaceMember && <View style={styles.summaryCard}>
-          {/* Thanh tiêu đề nhỏ hiển thị tháng và gợi ý mở rộng */}
-          <TouchableOpacity
-            style={styles.summaryCardTopHeader}
-            onPress={() => setShowDebtSummary((prev) => !prev)}
-            activeOpacity={0.8}
-          >
-            <View style={styles.summaryMonthBadge}>
-              <Text style={styles.summaryMonthBadgeText}>
-                📊 Thống kê Tháng {getShortMonthYear(selectedRevenueMonth)}
-              </Text>
-            </View>
-            <Text style={styles.summaryExpandHint}>
-              {showDebtSummary ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
-            </Text>
-          </TouchableOpacity>
+        {/* Khung 3 cột trên PC (Trái: Tác vụ nhanh | Giữa: Bảng khách hàng | Phải: Hoạt động hôm nay) */}
+        <View style={isDesktop && !auth.user?.workspaceMember ? styles.desktopBodyLayout : { flex: 1 }}>
+          {isDesktop && !auth.user?.workspaceMember && (
+            <ScrollView style={styles.desktopSidebarLeft} showsVerticalScrollIndicator={false}>
+              <Text style={styles.desktopSidebarTitle}>🔄 CHUYỂN MÀN HÌNH</Text>
+              <TouchableOpacity
+                style={[styles.pcQuickActionBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+                activeOpacity={1}
+              >
+                <Text style={styles.pcQuickActionIcon}>👥</Text>
+                <Text style={[styles.pcQuickActionLabel, { color: '#1D4ED8', fontWeight: '800' }]}>Công nợ khách</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.pcQuickActionBtn}
+                onPress={() => router.replace({ pathname: '/', params: { view: 'suppliers' } })}
+              >
+                <Text style={styles.pcQuickActionIcon}>🚚</Text>
+                <Text style={styles.pcQuickActionLabel}>Quản lý tiền hàng</Text>
+              </TouchableOpacity>
 
-          {/* Chia giao diện thành 3 ô thống kê con màu sắc trực quan */}
-          <View style={styles.summaryColumnsRow}>
-            {/* 1. Tiền nợ: Dòng 1 là nợ tháng đang chọn, Dòng 2 là tổng nợ */}
-            <TouchableOpacity
-              style={[styles.summaryMicroBox, styles.summaryMicroBoxDebt]}
-              onPress={() => setShowDebtSummary((prev) => !prev)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.summaryMicroBoxDebtContent}>
-                {/* Dòng 1: Nợ tháng đang chọn */}
-                <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.summaryMicroDebtRow}>
-                  <Text style={styles.summaryMicroDebtLabel}>Nợ T{selectedMonthNum}: </Text>
-                  <Text style={styles.summaryMicroDebtVal}>
-                    {isLoadingTransactions || isLoadingPayments ? '...' : formatCurrency(totalDebtInSelectedMonth)}
+              <View style={styles.pcSidebarDivider} />
+              <Text style={styles.desktopSidebarTitle}>⚡ TÁC VỤ NHANH</Text>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => batchDebtModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>📥</Text>
+                <Text style={styles.pcQuickActionLabel}>Ghi nợ hàng loạt</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => batchPaymentModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>💰</Text>
+                <Text style={styles.pcQuickActionLabel}>Thu nợ hàng loạt</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => staffSubmissionReviewModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>🤖</Text>
+                <Text style={styles.pcQuickActionLabel}>Duyệt đơn AI</Text>
+                {pendingStaffSubmissionCount > 0 && (
+                  <View style={styles.pcQuickBadgePurple}>
+                    <Text style={styles.pcQuickBadgeText}>{pendingStaffSubmissionCount}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => dailyReportModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>📅</Text>
+                <Text style={styles.pcQuickActionLabel}>Thống kê ngày</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.pcQuickActionBtn}
+                onPress={handleOpenDailyBundlePreview}
+              >
+                <Text style={styles.pcQuickActionIcon}>📦</Text>
+                <Text style={styles.pcQuickActionLabel}>Trọn bộ 4 ảnh ngày</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => batchExportDebtModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>📊</Text>
+                <Text style={styles.pcQuickActionLabel}>Xuất nợ hàng loạt</Text>
+              </TouchableOpacity>
+
+              <View style={styles.pcSidebarDivider} />
+              <Text style={styles.desktopSidebarTitle}>⚙️ QUẢN LÝ</Text>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => customerGroupsModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>🏢</Text>
+                <Text style={styles.pcQuickActionLabel}>Nhóm nhà hàng</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => regularCustomersModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>🌟</Text>
+                <Text style={styles.pcQuickActionLabel}>Khách quen</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => productModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>🥩</Text>
+                <Text style={styles.pcQuickActionLabel}>Danh mục thịt</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => dailyPriceManagementModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>💹</Text>
+                <Text style={styles.pcQuickActionLabel}>Quản lý giá sạp</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => invoiceImageUploadModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>🧾</Text>
+                <Text style={styles.pcQuickActionLabel}>Ảnh hóa đơn R2</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => portalManagementModalRef.current?.open()}>
+                <Text style={styles.pcQuickActionIcon}>🔗</Text>
+                <Text style={styles.pcQuickActionLabel}>Zalo Portal</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          )}
+
+          <View style={isDesktop && !auth.user?.workspaceMember ? styles.desktopMainCol : { flex: 1 }}>
+            {/* TỔNG TIỀN NỢ & KINH DOANH: Chỉ hiện với chủ tài khoản, ẩn với tài khoản thành viên */}
+            {!auth.user?.workspaceMember && <View style={styles.summaryCard}>
+              {/* Thanh tiêu đề nhỏ hiển thị tháng và gợi ý mở rộng */}
+              <TouchableOpacity
+                style={styles.summaryCardTopHeader}
+                onPress={() => setShowDebtSummary((prev) => !prev)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.summaryMonthBadge}>
+                  <Text style={styles.summaryMonthBadgeText}>
+                    📊 Thống kê Tháng {getShortMonthYear(selectedRevenueMonth)}
                   </Text>
+                </View>
+                <Text style={styles.summaryExpandHint}>
+                  {showDebtSummary ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
                 </Text>
+              </TouchableOpacity>
 
-                {/* Dòng 2: Tổng nợ toàn bộ */}
-                <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.summaryMicroDebtRow, { marginTop: 2 }]}>
-                  <Text style={styles.summaryMicroDebtLabel}>Tổng nợ: </Text>
-                  <Text style={styles.summaryMicroDebtVal}>
-                    {formatCurrency(totalDebt)}
-                  </Text>
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* 2. Tiền đã trả trong tháng: Bấm vào để đóng/mở chi tiết */}
-            <TouchableOpacity
-              style={[styles.summaryMicroBox, styles.summaryMicroBoxRevenue]}
-              onPress={() => setShowDebtSummary((prev) => !prev)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.summaryMicroBoxDebtContent}>
-                {/* Dòng 1: Tổng tiền đã trả theo Cách 1 */}
-                <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.summaryMicroDebtRow}>
-                  <Text style={styles.summaryMicroRevenueLabel}>Đã trả: </Text>
-                  <Text style={styles.summaryMicroRevenueVal}>
-                    {isLoadingPayments ? '...' : formatCurrency(totalCollectedInSelectedMonth)}
-                  </Text>
-                </Text>
-
-                {/* Dòng 2: Chi tiết đã trả tháng này & đã trả tồn tháng trước */}
-                <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.summaryMicroDebtRow, { marginTop: 2 }]}>
-                  <Text style={styles.summaryMicroRevenueSubLabel}>T{selectedMonthNum}: </Text>
-                  <Text style={styles.summaryMicroRevenueSubVal}>{formatShortAmount(paidForSelectedMonth)}</Text>
-                  <Text style={styles.summaryMicroRevenueSubLabel}> • Tồn T{priorMonthNum}: </Text>
-                  <Text style={styles.summaryMicroRevenueSubVal}>{formatShortAmount(paidForPriorMonth)}</Text>
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* 3. Lợi nhuận trong tháng: Đã ẩn theo yêu cầu */}
-          </View>
-
-          {showDebtSummary && (
-            <View style={styles.debtSummaryDetail}>
-              {isLoadingPayments || isLoadingTransactions ? (
-                <ActivityIndicator size="small" color={COLORS.dangerDark} style={styles.summaryLoader} />
-              ) : (
-                <>
-                  <View style={styles.monthPickerSection}>
-                    <Text style={styles.monthPickerLabel}>Chọn tháng xem doanh thu</Text>
-                    <View style={styles.monthPickerRow}>
-                      <TouchableOpacity
-                        style={styles.monthArrowButton}
-                        onPress={(e) => {
-                          if (e && e.stopPropagation) e.stopPropagation();
-                          adjustRevenueMonth(-1);
-                        }}
-                        activeOpacity={0.75}
-                      >
-                        <Text style={styles.monthArrowText}>{'<'}</Text>
-                      </TouchableOpacity>
-
-                      <View style={styles.monthInputWrapper}>
-                        <Text style={styles.monthInputText}>{formatRevenueMonth(selectedRevenueMonth)}</Text>
-                        {Platform.OS === 'web' && (
-                          <input
-                            type="month"
-                            value={selectedRevenueMonth}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                setSelectedRevenueMonth(e.target.value);
-                              }
-                            }}
-                            style={{
-                              position: 'absolute',
-                              top: 0,
-                              left: 0,
-                              width: '100%',
-                              height: '100%',
-                              opacity: 0,
-                              cursor: 'pointer',
-                            }}
-                          />
-                        )}
-                      </View>
-
-                      <TouchableOpacity
-                        style={styles.monthArrowButton}
-                        onPress={(e) => {
-                          if (e && e.stopPropagation) e.stopPropagation();
-                          adjustRevenueMonth(1);
-                        }}
-                        activeOpacity={0.75}
-                      >
-                        <Text style={styles.monthArrowText}>{'>'}</Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    <View style={styles.monthTotalSalesBox}>
-                      <Text style={styles.monthTotalSalesLabel}>🥩 Tổng tiền hàng trong tháng:</Text>
-                      <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.monthTotalSalesValue}>
-                        {formatCurrency(totalTransactionsInSelectedMonth)}
-                      </Text>
-                    </View>
-
-                    {/* 💰 Lợi nhuận trong tháng: Đã ẩn theo yêu cầu */}
-
-                    <View style={[styles.monthTotalSalesBox, { marginTop: 4, paddingTop: 4 }]}>
-                      <Text style={[styles.monthTotalSalesLabel, { color: '#DC2626' }]}>🔴 Nợ chưa trả trong tháng:</Text>
-                      <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.monthTotalSalesValue, { color: '#DC2626' }]}>
+              {/* Chia giao diện thành 3 ô thống kê con màu sắc trực quan */}
+              <View style={styles.summaryColumnsRow}>
+                {/* 1. Tiền nợ: Dòng 1 là nợ tháng đang chọn, Dòng 2 là tổng nợ */}
+                <TouchableOpacity
+                  style={[styles.summaryMicroBox, styles.summaryMicroBoxDebt]}
+                  onPress={() => setShowDebtSummary((prev) => !prev)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.summaryMicroBoxDebtContent}>
+                    {/* Dòng 1: Nợ tháng đang chọn */}
+                    <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.summaryMicroDebtRow}>
+                      <Text style={styles.summaryMicroDebtLabel}>Nợ T{selectedMonthNum}: </Text>
+                      <Text style={styles.summaryMicroDebtVal}>
                         {isLoadingTransactions || isLoadingPayments ? '...' : formatCurrency(totalDebtInSelectedMonth)}
                       </Text>
-                    </View>
+                    </Text>
 
-                    <View style={[styles.monthTotalSalesBox, { marginTop: 4, paddingTop: 4 }]}>
-                      <Text style={[styles.monthTotalSalesLabel, { color: '#16A34A' }]}>🟢 Đã trả cho đơn Tháng {selectedMonthNum}:</Text>
-                      <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.monthTotalSalesValue, { color: '#16A34A' }]}>
-                        {isLoadingPayments ? '...' : formatCurrency(paidForSelectedMonth)}
+                    {/* Dòng 2: Tổng nợ toàn bộ */}
+                    <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.summaryMicroDebtRow, { marginTop: 2 }]}>
+                      <Text style={styles.summaryMicroDebtLabel}>Tổng nợ: </Text>
+                      <Text style={styles.summaryMicroDebtVal}>
+                        {formatCurrency(totalDebt)}
                       </Text>
-                    </View>
-
-                    <View style={[styles.monthTotalSalesBox, { marginTop: 4, paddingTop: 4 }]}>
-                      <Text style={[styles.monthTotalSalesLabel, { color: '#059669' }]}>📦 Đã trả nợ tồn Tháng {priorMonthNum} (và cũ hơn):</Text>
-                      <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.monthTotalSalesValue, { color: '#059669' }]}>
-                        {isLoadingPayments ? '...' : formatCurrency(paidForPriorMonth)}
-                      </Text>
-                    </View>
+                    </Text>
                   </View>
+                </TouchableOpacity>
 
-                  <View style={styles.dailyCollectedSection}>
-                    <Text style={styles.dailyCollectedTitle}>Tiền đã thu từng ngày</Text>
-                    {dailyCollectedRows.length > 0 ? (
-                      // Thanh cuộn cho danh sách tiền đã thu từng ngày
-                      <ScrollView style={styles.dailyCollectedScroll} nestedScrollEnabled={true}>
-                        {dailyCollectedRows.map((row) => (
-                          <View key={row.dateKey} style={styles.dailyCollectedRow}>
-                            <Text style={styles.dailyCollectedDate}>{formatPaymentDate(row.dateKey)}</Text>
-                            <Text style={styles.dailyCollectedAmount}>{formatCurrency(row.amount)}</Text>
-                          </View>
-                        ))}
-                      </ScrollView>
-                    ) : (
-                      <Text style={styles.dailyCollectedEmpty}>Chưa có khoản thu nào.</Text>
-                    )}
-                  </View>
-                </>
-              )}
-            </View>
-          )}
-        </View>}
-
-        {/* HÀNG THỐNG KÊ & TÍNH NĂNG CHUNG (MỖI NÚT 1 NỬA 50%) */}
-        <View style={styles.topControlRowGroup}>
-          {/* Nút 1: Thống Kê / Báo Cáo */}
-
-
-          {/* Nút 2: Tính Năng AI & Thêm Khách/Thịt */}
-          <View ref={debtToolsMenuRef} style={{ flex: 1, position: 'relative', zIndex: 1000, elevation: 1000 }}>
-            <TouchableOpacity
-              style={styles.topControlHalfBtnRight}
-              onPress={() => setShowDebtToolsMenu((prev) => !prev)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.topControlHalfBtnRightText}>
-                ⚡ TÍNH NĂNG ▼
-              </Text>
-            </TouchableOpacity>
-
-            {/* Dropdown Menu chứa các tính năng tiện ích nợ */}
-            {showDebtToolsMenu && (
-              <View style={styles.smartDebtDropdownMenu}>
-                <ScrollView
-                  style={styles.smartDebtMenuScroll}
-                  contentContainerStyle={styles.smartDebtMenuScrollContent}
-                  showsVerticalScrollIndicator={true}
-                  nestedScrollEnabled={true}
+                {/* 2. Tiền đã trả trong tháng: Bấm vào để đóng/mở chi tiết */}
+                <TouchableOpacity
+                  style={[styles.summaryMicroBox, styles.summaryMicroBoxRevenue]}
+                  onPress={() => setShowDebtSummary((prev) => !prev)}
+                  activeOpacity={0.8}
                 >
+                  <View style={styles.summaryMicroBoxDebtContent}>
+                    {/* Dòng 1: Tổng tiền đã trả theo Cách 1 */}
+                    <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.summaryMicroDebtRow}>
+                      <Text style={styles.summaryMicroRevenueLabel}>Đã trả: </Text>
+                      <Text style={styles.summaryMicroRevenueVal}>
+                        {isLoadingPayments ? '...' : formatCurrency(totalCollectedInSelectedMonth)}
+                      </Text>
+                    </Text>
 
+                    {/* Dòng 2: Chi tiết đã trả tháng này & đã trả tồn tháng trước */}
+                    <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.summaryMicroDebtRow, { marginTop: 2 }]}>
+                      <Text style={styles.summaryMicroRevenueSubLabel}>T{selectedMonthNum}: </Text>
+                      <Text style={styles.summaryMicroRevenueSubVal}>{formatShortAmount(paidForSelectedMonth)}</Text>
+                      <Text style={styles.summaryMicroRevenueSubLabel}> • Tồn T{priorMonthNum}: </Text>
+                      <Text style={styles.summaryMicroRevenueSubVal}>{formatShortAmount(paidForPriorMonth)}</Text>
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                {/* 3. Tổng tiền hàng trong tháng đang chọn (chỉ hiển thị trên PC, Mobile giữ nguyên 2 ô) */}
+                {isDesktop && (
                   <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      batchDebtModalRef.current?.open();
-                    }}
+                    style={[styles.summaryMicroBox, styles.summaryMicroBoxSales]}
+                    onPress={() => setShowDebtSummary((prev) => !prev)}
+                    activeOpacity={0.8}
                   >
-                    <Text style={styles.smartDebtMenuIcon}>⚡</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Nhập công nợ hàng loạt</Text>
-                      <Text style={styles.smartDebtMenuSub}>Nhập công nợ số lượng lớn</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      batchPaymentModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🟢</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Thu nợ hàng loạt</Text>
-                      <Text style={styles.smartDebtMenuSub}>Thu tiền trả nợ từ nhiều khách hàng cùng lúc</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      customerGroupsModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🏢</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Quản lý nhóm nhà hàng & chuỗi</Text>
-                      <Text style={styles.smartDebtMenuSub}>Gom cụm chi nhánh, xem tổng nợ chuỗi, thu nợ gộp & nhắc lịch</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      invoiceImageUploadModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🧾</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Lưu ảnh & video hóa đơn</Text>
-                      <Text style={styles.smartDebtMenuSub}>Lưu ảnh/video (Cloudflare R2), dán Ctrl+V, quản lý tệp</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      batchExportDebtModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>📊</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Xuất công nợ hàng loạt</Text>
-                      <Text style={styles.smartDebtMenuSub}>
-                        {isMobileDevice() ? 'Chuyển tiếp Zalo nhiều khách theo nhóm' : 'Tải bảng kê nhiều khách theo nhóm'}
+                    <View style={styles.summaryMicroBoxDebtContent}>
+                      <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.summaryMicroDebtRow}>
+                        <Text style={styles.summaryMicroSalesLabel}>Tiền hàng T{selectedMonthNum}</Text>
+                      </Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.summaryMicroDebtRow, { marginTop: 2 }]}>
+                        <Text style={styles.summaryMicroSalesVal}>
+                          {isLoadingTransactions ? '...' : formatCurrency(totalTransactionsInSelectedMonth)}
+                        </Text>
                       </Text>
                     </View>
                   </TouchableOpacity>
+                )}
+              </View>
 
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      regularCustomersModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🌟</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Quản lý khách quen</Text>
-                      <Text style={styles.smartDebtMenuSub}>Đối chiếu khách đặt 5 buổi qua để tránh sót đơn</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      productModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🥩</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Thêm loại thịt mới</Text>
-                      <Text style={styles.smartDebtMenuSub}>Cập nhật bảng giá sản phẩm</Text>
-                    </View>
-                  </TouchableOpacity>
-
-
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      dailyPriceManagementModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🏷️</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Quản lý cập nhật giá thịt</Text>
-                      <Text style={styles.smartDebtMenuSub}>Theo dõi giá thịt thay đổi qua đơn nợ theo ngày</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      portalManagementModalRef.current?.open();
-                    }}
-                  >
-                    <View style={{ width: 28, alignItems: 'center', justifyContent: 'center' }}>
-                      <ZaloIcon size={22} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Link Ghim Zalo (Khách & NCC)</Text>
-                      <Text style={styles.smartDebtMenuSub}>Ghim link tra cứu công nợ, giá và phản hồi vào nhóm Zalo</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      quickPriceLinkModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>⚡</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Link Zalo Cập Nhật Giá Nhanh</Text>
-                      <Text style={styles.smartDebtMenuSub}>Gửi Zalo để tự sửa tên thịt, chỉnh giá riêng & tính lại nợ</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      recurringDebtModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🔁</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Đơn nợ cố định hàng ngày</Text>
-                      <Text style={styles.smartDebtMenuSub}>Tự động lên đơn lúc 0:30 mỗi ngày</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      quickNoteModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>📝</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Ghi chú cần nhớ</Text>
-                      <Text style={styles.smartDebtMenuSub}>Lưu ghi chú, mẹo công việc, giá riêng từng quán</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      scheduledNotificationModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>🔔</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Tạo thông báo hẹn ngày</Text>
-                      <Text style={styles.smartDebtMenuSub}>Chọn ngày & nội dung, đến ngày sẽ tự động nhắc</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      scheduledPriceUpdateModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>⏰</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Lên lịch cập nhật giá thịt</Text>
-                      <Text style={styles.smartDebtMenuSub}>Hẹn ngày tự động đổi giá riêng cho khách hàng</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={async () => {
-                      setShowDebtToolsMenu(false);
-                      try {
-                        await exportDailyReportBundle({
-                          onProgress: (msg) => showGlobalToast(msg, 'info'),
-                        });
-                      } catch (err) {
-                        console.error('Lỗi khi xuất trọn bộ ảnh báo cáo:', err);
-                        showGlobalToast('Lỗi khi tải bộ ảnh: ' + (err.message || ''), 'error');
-                      }
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>📦</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.smartDebtMenuTitle}>Tải trọn bộ 4 ảnh báo cáo</Text>
-                      <Text style={styles.smartDebtMenuSub}>Công nợ ngày, khách chưa lên đơn, đơn trùng & nhập hàng NCC</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  <View style={styles.smartDebtMenuDivider} />
-
-                  <TouchableOpacity
-                    style={styles.smartDebtMenuItem}
-                    onPress={() => {
-                      setShowDebtToolsMenu(false);
-                      periodicDebtReminderModalRef.current?.open();
-                    }}
-                  >
-                    <Text style={styles.smartDebtMenuIcon}>📅</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.smartDebtMenuTitle, { color: '#DC2626' }]}>
-                        Lịch gửi công nợ định kỳ (Ngày 1 & 15)
-                      </Text>
-                      <Text style={styles.smartDebtMenuSub}>
-                        Gửi công nợ qua Zalo cho 22 nhà hàng (Trường Hoàng, Bếp hàng xóm...)
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  {auth.hasPermission('canManageProfit') && (
+              {showDebtSummary && (
+                <View style={styles.debtSummaryDetail}>
+                  {isLoadingPayments || isLoadingTransactions ? (
+                    <ActivityIndicator size="small" color={COLORS.dangerDark} style={styles.summaryLoader} />
+                  ) : (
                     <>
+                      <View style={styles.monthPickerSection}>
+                        <Text style={styles.monthPickerLabel}>Chọn tháng xem doanh thu</Text>
+                        <View style={styles.monthPickerRow}>
+                          <TouchableOpacity
+                            style={styles.monthArrowButton}
+                            onPress={(e) => {
+                              if (e && e.stopPropagation) e.stopPropagation();
+                              adjustRevenueMonth(-1);
+                            }}
+                            activeOpacity={0.75}
+                          >
+                            <Text style={styles.monthArrowText}>{'<'}</Text>
+                          </TouchableOpacity>
+
+                          <View style={styles.monthInputWrapper}>
+                            <Text style={styles.monthInputText}>{formatRevenueMonth(selectedRevenueMonth)}</Text>
+                            {Platform.OS === 'web' && (
+                              <input
+                                type="month"
+                                value={selectedRevenueMonth}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    setSelectedRevenueMonth(e.target.value);
+                                  }
+                                }}
+                                style={{
+                                  position: 'absolute',
+                                  top: 0,
+                                  left: 0,
+                                  width: '100%',
+                                  height: '100%',
+                                  opacity: 0,
+                                  cursor: 'pointer',
+                                }}
+                              />
+                            )}
+                          </View>
+
+                          <TouchableOpacity
+                            style={styles.monthArrowButton}
+                            onPress={(e) => {
+                              if (e && e.stopPropagation) e.stopPropagation();
+                              adjustRevenueMonth(1);
+                            }}
+                            activeOpacity={0.75}
+                          >
+                            <Text style={styles.monthArrowText}>{'>'}</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.monthTotalSalesBox}>
+                          <Text style={styles.monthTotalSalesLabel}>🥩 Tổng tiền hàng trong tháng:</Text>
+                          <Text numberOfLines={1} adjustsFontSizeToFit={true} style={styles.monthTotalSalesValue}>
+                            {formatCurrency(totalTransactionsInSelectedMonth)}
+                          </Text>
+                        </View>
+
+                        {/* 💰 Lợi nhuận trong tháng: Đã ẩn theo yêu cầu */}
+
+                        <View style={[styles.monthTotalSalesBox, { marginTop: 4, paddingTop: 4 }]}>
+                          <Text style={[styles.monthTotalSalesLabel, { color: '#DC2626' }]}>🔴 Nợ chưa trả trong tháng:</Text>
+                          <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.monthTotalSalesValue, { color: '#DC2626' }]}>
+                            {isLoadingTransactions || isLoadingPayments ? '...' : formatCurrency(totalDebtInSelectedMonth)}
+                          </Text>
+                        </View>
+
+                        <View style={[styles.monthTotalSalesBox, { marginTop: 4, paddingTop: 4 }]}>
+                          <Text style={[styles.monthTotalSalesLabel, { color: '#16A34A' }]}>🟢 Đã trả cho đơn Tháng {selectedMonthNum}:</Text>
+                          <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.monthTotalSalesValue, { color: '#16A34A' }]}>
+                            {isLoadingPayments ? '...' : formatCurrency(paidForSelectedMonth)}
+                          </Text>
+                        </View>
+
+                        <View style={[styles.monthTotalSalesBox, { marginTop: 4, paddingTop: 4 }]}>
+                          <Text style={[styles.monthTotalSalesLabel, { color: '#059669' }]}>📦 Đã trả nợ tồn Tháng {priorMonthNum} (và cũ hơn):</Text>
+                          <Text numberOfLines={1} adjustsFontSizeToFit={true} style={[styles.monthTotalSalesValue, { color: '#059669' }]}>
+                            {isLoadingPayments ? '...' : formatCurrency(paidForPriorMonth)}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.dailyCollectedSection}>
+                        <Text style={styles.dailyCollectedTitle}>Tiền đã thu từng ngày</Text>
+                        {dailyCollectedRows.length > 0 ? (
+                          // Thanh cuộn cho danh sách tiền đã thu từng ngày
+                          <ScrollView style={styles.dailyCollectedScroll} nestedScrollEnabled={true}>
+                            {dailyCollectedRows.map((row) => (
+                              <View key={row.dateKey} style={styles.dailyCollectedRow}>
+                                <Text style={styles.dailyCollectedDate}>{formatPaymentDate(row.dateKey)}</Text>
+                                <Text style={styles.dailyCollectedAmount}>{formatCurrency(row.amount)}</Text>
+                              </View>
+                            ))}
+                          </ScrollView>
+                        ) : (
+                          <Text style={styles.dailyCollectedEmpty}>Chưa có khoản thu nào.</Text>
+                        )}
+                      </View>
+                    </>
+                  )}
+                </View>
+              )}
+            </View>}
+
+            {/* HÀNG THỐNG KÊ & TÍNH NĂNG CHUNG (MỖI NÚT 1 NỬA 50%) */}
+            <View style={styles.topControlRowGroup}>
+              {/* Nút 1: Thống Kê / Báo Cáo */}
+
+
+              {/* Nút 2: Tính Năng AI & Thêm Khách/Thịt */}
+              <View ref={debtToolsMenuRef} style={{ flex: 1, position: 'relative', zIndex: 1000, elevation: 1000 }}>
+                <TouchableOpacity
+                  style={styles.topControlHalfBtnRight}
+                  onPress={() => setShowDebtToolsMenu((prev) => !prev)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.topControlHalfBtnRightText}>
+                    ⚡ TÍNH NĂNG ▼
+                  </Text>
+                </TouchableOpacity>
+
+                {/* Dropdown Menu chứa các tính năng tiện ích nợ */}
+                {showDebtToolsMenu && (
+                  <View style={styles.smartDebtDropdownMenu}>
+                    <ScrollView
+                      style={styles.smartDebtMenuScroll}
+                      contentContainerStyle={styles.smartDebtMenuScrollContent}
+                      showsVerticalScrollIndicator={true}
+                      nestedScrollEnabled={true}
+                    >
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          batchDebtModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>⚡</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Nhập công nợ hàng loạt</Text>
+                          <Text style={styles.smartDebtMenuSub}>Nhập công nợ số lượng lớn</Text>
+                        </View>
+                      </TouchableOpacity>
+
                       <View style={styles.smartDebtMenuDivider} />
 
                       <TouchableOpacity
                         style={styles.smartDebtMenuItem}
                         onPress={() => {
                           setShowDebtToolsMenu(false);
-                          profitManagementModalRef.current?.open();
+                          batchPaymentModalRef.current?.open();
                         }}
                       >
-                        <Text style={styles.smartDebtMenuIcon}>📈</Text>
+                        <Text style={styles.smartDebtMenuIcon}>🟢</Text>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.smartDebtMenuTitle}>Quản lý lợi nhuận & đối soát lò</Text>
-                          <Text style={styles.smartDebtMenuSub}>Đối soát tiền bán, tiền nhập, kết luận lãi/lỗ theo tháng</Text>
+                          <Text style={styles.smartDebtMenuTitle}>Thu nợ hàng loạt</Text>
+                          <Text style={styles.smartDebtMenuSub}>Thu tiền trả nợ từ nhiều khách hàng cùng lúc</Text>
                         </View>
                       </TouchableOpacity>
-                    </>
-                  )}
 
-                </ScrollView>
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          customerGroupsModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🏢</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Quản lý nhóm nhà hàng & chuỗi</Text>
+                          <Text style={styles.smartDebtMenuSub}>Gom cụm chi nhánh, xem tổng nợ chuỗi, thu nợ gộp & nhắc lịch</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          invoiceImageUploadModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🧾</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Lưu ảnh & video hóa đơn</Text>
+                          <Text style={styles.smartDebtMenuSub}>Lưu ảnh/video (Cloudflare R2), dán Ctrl+V, quản lý tệp</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          batchExportDebtModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>📊</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Xuất công nợ hàng loạt</Text>
+                          <Text style={styles.smartDebtMenuSub}>
+                            {isMobileDevice() ? 'Chuyển tiếp Zalo nhiều khách theo nhóm' : 'Tải bảng kê nhiều khách theo nhóm'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          regularCustomersModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🌟</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Quản lý khách quen</Text>
+                          <Text style={styles.smartDebtMenuSub}>Đối chiếu khách đặt 5 buổi qua để tránh sót đơn</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          productModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🥩</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Thêm loại thịt mới</Text>
+                          <Text style={styles.smartDebtMenuSub}>Cập nhật bảng giá sản phẩm</Text>
+                        </View>
+                      </TouchableOpacity>
+
+
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          dailyPriceManagementModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🏷️</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Quản lý cập nhật giá thịt</Text>
+                          <Text style={styles.smartDebtMenuSub}>Theo dõi giá thịt thay đổi qua đơn nợ theo ngày</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          portalManagementModalRef.current?.open();
+                        }}
+                      >
+                        <View style={{ width: 28, alignItems: 'center', justifyContent: 'center' }}>
+                          <ZaloIcon size={22} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Link Ghim Zalo (Khách & NCC)</Text>
+                          <Text style={styles.smartDebtMenuSub}>Ghim link tra cứu công nợ, giá và phản hồi vào nhóm Zalo</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          quickPriceLinkModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>⚡</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Link Zalo Cập Nhật Giá Nhanh</Text>
+                          <Text style={styles.smartDebtMenuSub}>Gửi Zalo để tự sửa tên thịt, chỉnh giá riêng & tính lại nợ</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          recurringDebtModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🔁</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Đơn nợ cố định hàng ngày</Text>
+                          <Text style={styles.smartDebtMenuSub}>Tự động lên đơn lúc 0:30 mỗi ngày</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          quickNoteModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>📝</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Ghi chú cần nhớ</Text>
+                          <Text style={styles.smartDebtMenuSub}>Lưu ghi chú, mẹo công việc, giá riêng từng quán</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          scheduledNotificationModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>🔔</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Tạo thông báo hẹn ngày</Text>
+                          <Text style={styles.smartDebtMenuSub}>Chọn ngày & nội dung, đến ngày sẽ tự động nhắc</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          scheduledPriceUpdateModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>⏰</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Lên lịch cập nhật giá thịt</Text>
+                          <Text style={styles.smartDebtMenuSub}>Hẹn ngày tự động đổi giá riêng cho khách hàng</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          handleOpenDailyBundlePreview();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>📦</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.smartDebtMenuTitle}>Tải trọn bộ 4 ảnh báo cáo</Text>
+                          <Text style={styles.smartDebtMenuSub}>Công nợ ngày, khách chưa lên đơn, đơn trùng & nhập hàng NCC</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.smartDebtMenuDivider} />
+
+                      <TouchableOpacity
+                        style={styles.smartDebtMenuItem}
+                        onPress={() => {
+                          setShowDebtToolsMenu(false);
+                          periodicDebtReminderModalRef.current?.open();
+                        }}
+                      >
+                        <Text style={styles.smartDebtMenuIcon}>📅</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.smartDebtMenuTitle, { color: '#DC2626' }]}>
+                            Lịch gửi công nợ định kỳ (Ngày 1 & 15)
+                          </Text>
+                          <Text style={styles.smartDebtMenuSub}>
+                            Gửi công nợ qua Zalo cho 22 nhà hàng (Trường Hoàng, Bếp hàng xóm...)
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      {auth.hasPermission('canManageProfit') && (
+                        <>
+                          <View style={styles.smartDebtMenuDivider} />
+
+                          <TouchableOpacity
+                            style={styles.smartDebtMenuItem}
+                            onPress={() => {
+                              setShowDebtToolsMenu(false);
+                              profitManagementModalRef.current?.open();
+                            }}
+                          >
+                            <Text style={styles.smartDebtMenuIcon}>📈</Text>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.smartDebtMenuTitle}>Quản lý lợi nhuận & đối soát lò</Text>
+                              <Text style={styles.smartDebtMenuSub}>Đối soát tiền bán, tiền nhập, kết luận lãi/lỗ theo tháng</Text>
+                            </View>
+                          </TouchableOpacity>
+                        </>
+                      )}
+
+                    </ScrollView>
+                  </View>
+                )}
               </View>
+
+              <TouchableOpacity
+                style={styles.topControlHalfBtnLeft}
+                onPress={() => {
+                  if (auth.user?.workspaceMember) {
+                    employeeDailyDebtModalRef.current?.open(auth.user?.id);
+                  } else {
+                    dailyReportModalRef.current?.open();
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.topControlHalfBtnLeftText}>
+                  {auth.user?.workspaceMember ? '📋 NỢ TRONG NGÀY' : '📈 THỐNG KÊ NỢ'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Ô TÌM KIẾM NHANH KHÁCH QUEN */}
+            <View style={styles.searchContainer}>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="🔍 Gõ tên hoặc SĐT khách quen..."
+                placeholderTextColor={COLORS.textLight}
+                value={search}
+                onChangeText={setSearch}
+              />
+              {search ? (
+                <TouchableOpacity style={styles.clearSearch} onPress={() => setSearch('')}>
+                  <Text style={styles.clearSearchText}>✕</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            {/* BANNER CẢNH BÁO TRÙNG ĐƠN TRONG NGÀY (TỰ ĐỘNG HIỆN KHI KIỂM TRA NGẦM PHÁT HIỆN) */}
+            <GlobalDuplicateDebtBanner
+              duplicates={globalDuplicates}
+              onPress={() => {
+                duplicateDebtResolveModalRef.current?.open(globalDuplicates);
+              }}
+            />
+
+            <View style={styles.listHeaderContainer}>
+              <Text style={styles.listHeader}>👥 DANH SÁCH KHÁCH ({filteredCustomers.length})</Text>
+              <TouchableOpacity
+                style={styles.addCustomerHeaderBtn}
+                onPress={() => modalRef.current?.open()}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.addCustomerHeaderBtnText}>➕ Thêm khách</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* DANH SÁCH KHÁCH HÀNG */}
+            {isLoading ? (
+              <ActivityIndicator size="large" color={COLORS.primaryDark} style={{ marginTop: 40 }} />
+            ) : (
+              <FlatList
+                data={filteredCustomers}
+                renderItem={renderCustomerItem}
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={isDesktop ? styles.pcListContent : styles.listContent}
+                refreshing={isRefetching}
+                onRefresh={refetch}
+                CellRendererComponent={CustomCellRenderer}
+                stickyHeaderIndices={isDesktop && filteredCustomers.length > 0 ? [0] : undefined}
+                ListHeaderComponent={
+                  isDesktop && filteredCustomers.length > 0 ? (
+                    <View style={styles.pcTableHeader}>
+                      <Text style={[styles.pcTableHeaderText, styles.pcColStt]}>#</Text>
+                      <Text style={[styles.pcTableHeaderText, styles.pcColCustomer]}>KHÁCH HÀNG</Text>
+                      {!auth.user?.workspaceMember && (
+                        <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>CÔNG NỢ</Text>
+                      )}
+                      <Text style={[styles.pcTableHeaderText, styles.pcColSupplierActions, { textAlign: 'center' }]}>THAO TÁC</Text>
+                    </View>
+                  ) : null
+                }
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <Text style={styles.emptyText}>Chưa có ai trong danh sách. Hãy nhấn nút phía dưới để thêm!</Text>
+                  </View>
+                }
+              />
             )}
           </View>
 
-          <TouchableOpacity
-            style={styles.topControlHalfBtnLeft}
-            onPress={() => {
-              if (auth.user?.workspaceMember) {
-                employeeDailyDebtModalRef.current?.open(auth.user?.id);
-              } else {
-                dailyReportModalRef.current?.open();
-              }
-            }}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.topControlHalfBtnLeftText}>
-              {auth.user?.workspaceMember ? '📋 NỢ TRONG NGÀY' : '📈 THỐNG KÊ NỢ'}
-            </Text>
-          </TouchableOpacity>
+          {isDesktop && !auth.user?.workspaceMember && (
+            <ScrollView style={styles.desktopSidebarRight} showsVerticalScrollIndicator={false}>
+              <Text style={styles.desktopSidebarTitle}>📌 TÌNH TRẠNG HÔM NAY</Text>
+
+              <TouchableOpacity style={styles.pcStatCardGreen} onPress={() => dailyReportModalRef.current?.open()}>
+                <Text style={styles.pcStatCardLabel}>💵 Đã thu hôm nay ({todayPaymentsSummary.count} lượt)</Text>
+                <Text style={styles.pcStatCardValGreen}>{formatCurrency(todayPaymentsSummary.totalAmount || 0)}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcStatCardOrange} onPress={() => deliveryRequestsModalRef.current?.open()}>
+                <View style={styles.pcStatRowBetween}>
+                  <Text style={styles.pcStatCardLabel}>📦 Báo hàng chưa lên đơn</Text>
+                  <Text style={styles.pcStatCountOrange}>{unbilledDeliveryData?.unbilledCount || 0} quán</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcStatCardPurple} onPress={() => staffSubmissionReviewModalRef.current?.open()}>
+                <View style={styles.pcStatRowBetween}>
+                  <Text style={styles.pcStatCardLabel}>🤖 Đơn AI chờ duyệt</Text>
+                  <Text style={styles.pcStatCountPurple}>{pendingStaffSubmissionCount} đơn</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.pcStatCardRed}
+                onPress={() => {
+                  if (globalDuplicates?.length > 0) {
+                    duplicateDebtResolveModalRef.current?.open(globalDuplicates);
+                  } else {
+                    dailyReportModalRef.current?.open();
+                  }
+                }}
+              >
+                <View style={styles.pcStatRowBetween}>
+                  <Text style={styles.pcStatCardLabel}>⚠️ Đơn trùng nghi ngờ</Text>
+                  <Text style={styles.pcStatCountRed}>{globalDuplicates?.length || 0} đơn</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.pcStatCardBlue} onPress={() => notificationCenterModalRef.current?.open()}>
+                <View style={styles.pcStatRowBetween}>
+                  <Text style={styles.pcStatCardLabel}>🔔 Trung tâm thông báo</Text>
+                  <Text style={styles.pcStatCountBlue}>{totalHeaderNotificationCount} mục</Text>
+                </View>
+              </TouchableOpacity>
+
+              <View style={styles.pcSidebarDivider} />
+              <Text style={styles.desktopSidebarTitle}>🔥 TOP NỢ CAO NHẤT</Text>
+              {(customers || [])
+                .filter((c) => !c.isBadDebt && parseFloat(c.debt || 0) > 0)
+                .sort((a, b) => parseFloat(b.debt || 0) - parseFloat(a.debt || 0))
+                .slice(0, 6)
+                .map((c, idx) => (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={styles.pcTopDebtorRow}
+                    onPress={() => {
+                      setSelectedCustomerId(c.id);
+                      customerDebtHistoryModalRef.current?.open(c);
+                    }}
+                  >
+                    <Text style={styles.pcTopDebtorName} numberOfLines={1}>
+                      {idx + 1}. {c.name}
+                    </Text>
+                    <Text style={styles.pcTopDebtorDebt}>{formatCurrency(c.debt)}</Text>
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
+          )}
         </View>
-
-        {/* Ô TÌM KIẾM NHANH KHÁCH QUEN */}
-        <View style={styles.searchContainer}>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="🔍 Gõ tên hoặc SĐT khách quen..."
-            placeholderTextColor={COLORS.textLight}
-            value={search}
-            onChangeText={setSearch}
-          />
-          {search ? (
-            <TouchableOpacity style={styles.clearSearch} onPress={() => setSearch('')}>
-              <Text style={styles.clearSearchText}>✕</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* BANNER CẢNH BÁO TRÙNG ĐƠN TRONG NGÀY (TỰ ĐỘNG HIỆN KHI KIỂM TRA NGẦM PHÁT HIỆN) */}
-        <GlobalDuplicateDebtBanner
-          duplicates={globalDuplicates}
-          onPress={() => {
-            duplicateDebtResolveModalRef.current?.open(globalDuplicates);
-          }}
-        />
-
-        <View style={styles.listHeaderContainer}>
-          <Text style={styles.listHeader}>👥 DANH SÁCH KHÁCH ({filteredCustomers.length})</Text>
-          <TouchableOpacity
-            style={styles.addCustomerHeaderBtn}
-            onPress={() => modalRef.current?.open()}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.addCustomerHeaderBtnText}>➕ Thêm khách</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* DANH SÁCH KHÁCH HÀNG */}
-        {isLoading ? (
-          <ActivityIndicator size="large" color={COLORS.primaryDark} style={{ marginTop: 40 }} />
-        ) : (
-          <FlatList
-            data={filteredCustomers}
-            renderItem={renderCustomerItem}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listContent}
-            refreshing={isRefetching}
-            onRefresh={refetch}
-            CellRendererComponent={CustomCellRenderer}
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>Chưa có ai trong danh sách. Hãy nhấn nút phía dưới để thêm!</Text>
-              </View>
-            }
-          />
-        )}
 
 
 
@@ -3680,6 +4197,7 @@ export default function DashboardScreen() {
           editDebtModalRef.current?.open(transaction);
         }}
       />
+      <DailyBundlePreviewModal ref={dailyBundlePreviewModalRef} />
       <DailyReportModal
         ref={dailyReportModalRef}
         onRefresh={handleRefreshAll}
@@ -4074,6 +4592,20 @@ const styles = StyleSheet.create({
   summaryMicroBoxRevenue: {
     backgroundColor: '#F0FDF4',
     borderColor: '#BBF7D0',
+  },
+  summaryMicroBoxSales: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  summaryMicroSalesLabel: {
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: '#1E40AF',
+  },
+  summaryMicroSalesVal: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#2563EB',
   },
   summaryMicroRevenueLabel: {
     fontSize: 10,
@@ -6268,5 +6800,281 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: 'bold',
+  },
+  // ─── STYLES GIAO DIỆN 3 CỘT CHO PC (>= 1024px) ───
+  contentWrapperDesktop: {
+    maxWidth: 1440,
+  },
+  desktopBodyLayout: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    minHeight: 0,
+  },
+  desktopSidebarLeft: {
+    width: 220,
+    flexGrow: 0,
+    flexShrink: 0,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    marginBottom: 10,
+  },
+  desktopMainCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  desktopSidebarRight: {
+    width: 290,
+    flexGrow: 0,
+    flexShrink: 0,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    marginBottom: 10,
+  },
+  desktopSidebarTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+    marginBottom: 8,
+    letterSpacing: 0.4,
+  },
+  pcQuickActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    marginBottom: 6,
+    gap: 8,
+  },
+  pcQuickActionIcon: {
+    fontSize: 15,
+  },
+  pcQuickActionLabel: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  pcQuickBadgePurple: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  pcQuickBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: 'bold',
+  },
+  pcSidebarDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 10,
+  },
+  pcListContent: {
+    paddingHorizontal: 12,
+    paddingBottom: 24,
+  },
+  pcTableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  pcTableHeaderText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#475569',
+  },
+  pcTableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: '#E2E8F0',
+    position: 'relative',
+    gap: 8,
+  },
+  pcTableRowAlt: {
+    backgroundColor: '#F8FAFC',
+  },
+  pcColStt: {
+    width: 30,
+    flexShrink: 0,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  pcColCustomer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  pcAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pcAvatarText: {
+    fontSize: 13,
+    fontWeight: 'bold',
+  },
+  pcCustomerName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  pcCustomerPhone: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  pcColDebt: {
+    width: 165,
+    flexShrink: 0,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  pcDebtAmount: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#DC2626',
+  },
+  pcColActions: {
+    width: 310,
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 5,
+  },
+  pcColSupplierActions: {
+    width: 365,
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 5,
+  },
+  pcStatCardGreen: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 8,
+  },
+  pcStatCardValGreen: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#059669',
+    marginTop: 4,
+  },
+  pcStatCardOrange: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 8,
+    padding: 9,
+    marginBottom: 6,
+  },
+  pcStatCardPurple: {
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    borderRadius: 8,
+    padding: 9,
+    marginBottom: 6,
+  },
+  pcStatCardRed: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    padding: 9,
+    marginBottom: 6,
+  },
+  pcStatCardBlue: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 8,
+    padding: 9,
+    marginBottom: 6,
+  },
+  pcStatRowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pcStatCardLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  pcStatCountOrange: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#EA580C',
+  },
+  pcStatCountPurple: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#7C3AED',
+  },
+  pcStatCountRed: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#DC2626',
+  },
+  pcStatCountBlue: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#2563EB',
+  },
+  pcTopDebtorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 6,
+  },
+  pcTopDebtorName: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  pcTopDebtorDebt: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
   },
 });

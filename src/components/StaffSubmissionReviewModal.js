@@ -2929,21 +2929,24 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
   const [supProductsMap, setSupProductsMap] = useState({});
 
   // Tải danh sách hóa đơn nhân viên nộp và nạp xong toàn bộ bảng giá riêng mới hiển thị cho chỉnh sửa
-  const fetchSubmissions = async (overrideCustList, overrideProdList, overrideSupList) => {
+  const fetchSubmissions = async (overrideCustList, overrideProdList, overrideSupList, preloadedSubRes = null) => {
     try {
       setLoading(true);
-      const params = {};
-      if (filterStatus === 'APPROVED') {
-        params.status = 'APPROVED';
-      } else if (filterStatus === 'UNPROCESSED') {
-        params.status = 'READY_FOR_REVIEW';
+      let res = preloadedSubRes;
+      if (!res) {
+        const params = {};
+        if (filterStatus === 'APPROVED') {
+          params.status = 'APPROVED';
+        } else if (filterStatus === 'UNPROCESSED') {
+          params.status = 'READY_FOR_REVIEW';
+        }
+        if (filterDate) {
+          const [d, m, y] = filterDate.split('/');
+          params.date = `${y}-${m}-${d}`;
+        }
+        res = await api.get('/staff-submissions', { params });
       }
-      if (filterDate) {
-        const [d, m, y] = filterDate.split('/');
-        params.date = `${y}-${m}-${d}`;
-      }
-      const res = await api.get('/staff-submissions', { params });
-      if (res.data.success) {
+      if (res?.data?.success) {
         const list = res.data.data || [];
         setSubmissions(list);
         const effectiveCustList = (overrideCustList && overrideCustList.length > 0) ? overrideCustList : customers;
@@ -4587,13 +4590,32 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
   useImperativeHandle(ref, () => ({
     open: async (initialStatus) => {
       isOpenActionRef.current = true;
+      const targetStatus = initialStatus || 'ALL';
+      // Bật loading và hiển thị modal ngay lập tức trước khi gọi API để không bị đơ giao diện
+      setLoading(true);
       setVisible(true);
-      setFilterStatus(initialStatus || 'ALL');
+      setFilterStatus(targetStatus);
       setCardDataMap({});
       setSearchQuery('');
+
+      // Nhường 1 nhịp frame để trình duyệt render ngay khung modal + vòng xoay loading
+      await new Promise((r) => setTimeout(r, 0));
+
       try {
-        const { custList, prodList, supList } = await fetchMasterData();
-        await fetchSubmissions(custList, prodList, supList);
+        const subParams = {};
+        if (targetStatus === 'APPROVED') subParams.status = 'APPROVED';
+        else if (targetStatus === 'UNPROCESSED') subParams.status = 'READY_FOR_REVIEW';
+        if (filterDate) {
+          const [d, m, y] = filterDate.split('/');
+          subParams.date = `${y}-${m}-${d}`;
+        }
+
+        // Chạy song song danh bạ + danh sách hóa đơn thay vì nối tiếp
+        const [{ custList, prodList, supList }, subRes] = await Promise.all([
+          fetchMasterData(),
+          api.get('/staff-submissions', { params: subParams }).catch(() => null),
+        ]);
+        await fetchSubmissions(custList, prodList, supList, subRes);
       } finally {
         isOpenActionRef.current = false;
       }
