@@ -30,7 +30,7 @@ export const resolveMediaUrl = (url) => {
   if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('data:') && !url.startsWith('blob:')) {
     finalUrl = `${API_HOST}${url}`;
   }
-  // Với video Cloudinary có đuôi .mov từ iPhone, tự động chuyển sang .mp4 để trình duyệt máy tính Windows xem mượt mà
+  // Với video Cloudflare R2 có đuôi .mov từ iPhone, tự động chuyển sang .mp4 để trình duyệt máy tính Windows xem mượt mà
   if (finalUrl && finalUrl.includes('res.cloudinary.com') && /\.mov(\?.*)?$/i.test(finalUrl)) {
     finalUrl = finalUrl.replace(/\.mov(\?.*)?$/i, '.mp4$1');
   }

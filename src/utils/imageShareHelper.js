@@ -127,7 +127,7 @@ export const createFileFromBlob = (blob, fileName, index = 0) => {
  * - Trên Mobile (Web điện thoại): Luôn chuyển tiếp ảnh vào Zalo (qua Web Share API hoặc lưu ảnh + mở Zalo).
  *
  * @param {Object} params
- * @param {string} params.imageUri - Dữ liệu ảnh dạng Data URI Base64 hoặc URL trực tiếp (Cloudinary, v.v.)
+ * @param {string} params.imageUri - Dữ liệu ảnh dạng Data URI Base64 hoặc URL trực tiếp (Cloudflare R2, v.v.)
  * @param {string} [params.fileName] - Tên file khi tải về
  * @param {string} [params.title] - Tiêu đề khi chia sẻ
  * @param {string} [params.text] - Nội dung text đi kèm

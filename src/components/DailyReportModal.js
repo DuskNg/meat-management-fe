@@ -173,19 +173,72 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
     return false;
   };
 
+  // Chuẩn hóa hiển thị ghi chú đơn trả/nhập hàng (kể cả dữ liệu cũ "[Trả lại hàng] 2.7kg Bắp bò (675.000) - NHẬP HÀNG" -> "[NHẬP] 2.7kg Bắp bò x 250")
+  const formatReturnOrImportDisplayNote = (rawNote) => {
+    const trimNote = (rawNote || '').trim();
+    if (trimNote.startsWith('[NHẬP]') || trimNote.startsWith('[TRẢ]')) {
+      return trimNote;
+    }
+    if (trimNote === '[Trả hàng nhanh] Trừ tiền công nợ đơn trong ngày' || trimNote === 'Trả hàng' || trimNote === 'Trả lại hàng') {
+      return '[TRẢ] Trả lại hàng';
+    }
+    const isImport = /nhập hàng|nhap hang|nhập thịt|nhap thit|\[nhập\]/i.test(trimNote);
+    const tag = isImport ? '[NHẬP]' : '[TRẢ]';
+    let body = trimNote
+      .replace(/^\[(Trả lại hàng|Trả hàng nhanh|Trả hàng|Nhập hàng)\]\s*/i, '')
+      .replace(/\s*[-–—]+\s*(?:NHẬP HÀNG|NHAP HANG)\s*$/i, '')
+      .trim();
+
+    if (!body) return `${tag} Trả lại hàng`;
+
+    // Chuyển từng phần "<qty>kg <tên> (<thành tiền>)" sang "<qty>kg <tên> x <đơn giá nghìn>"
+    let extraSuffix = '';
+    const lastParen = body.lastIndexOf(')');
+    if (lastParen !== -1) {
+      const afterParen = body.substring(lastParen + 1).trim();
+      if (afterParen.startsWith('-')) {
+        extraSuffix = ` ${afterParen}`;
+        body = body.substring(0, lastParen + 1).trim();
+      }
+    }
+
+    const formattedItems = body
+      .split(/,\s*(?=[a-zA-Z\d\u00C0-\u1EF9])/)
+      .map((part) => {
+        const m = part.trim().match(/^(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s+(.+?)\s*\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)$/i);
+        if (!m) return part.trim();
+        const qtyStr = m[1];
+        const qty = parseFloat(qtyStr.replace(',', '.'));
+        const name = m[2].trim();
+        const amt = parseFloat(m[3].replace(/\./g, '').replace(/,/g, ''));
+        if (qty > 0 && amt > 0) {
+          const unitPrice = Math.round(amt / qty);
+          const shortPrice = unitPrice >= 1000 && unitPrice % 1000 === 0
+            ? String(unitPrice / 1000)
+            : new Intl.NumberFormat('vi-VN').format(unitPrice);
+          return `${qtyStr}kg ${name} x ${shortPrice}`;
+        }
+        return part.trim();
+      })
+      .join(', ');
+
+    return `${tag} ${formattedItems}${extraSuffix}`.trim();
+  };
+
   const formatPaymentNote = (note, paidAt) => {
     if (!note) return 'Thu tiền nợ';
     const cleanNote = cleanDisplayNote(note);
     if (!cleanNote) return 'Thu tiền nợ';
     const trimNote = cleanNote.trim();
-    if (trimNote === '[Trả hàng nhanh] Trừ tiền công nợ đơn trong ngày' || trimNote === 'Trả hàng' || trimNote === 'Trả lại hàng') {
-      return 'Trả lại hàng';
-    }
-    if (trimNote.startsWith('[Trả hàng nhanh]')) {
-      return trimNote.replace('[Trả hàng nhanh]', '[Trả lại hàng]');
-    }
-    if (trimNote.startsWith('[Trả lại hàng]')) {
-      return trimNote;
+    if (
+      trimNote.startsWith('[NHẬP]') ||
+      trimNote.startsWith('[TRẢ]') ||
+      trimNote.startsWith('[Trả lại hàng]') ||
+      trimNote.startsWith('[Trả hàng nhanh]') ||
+      trimNote === 'Trả hàng' ||
+      trimNote === 'Trả lại hàng'
+    ) {
+      return formatReturnOrImportDisplayNote(trimNote);
     }
     // Bỏ phần ghi chú phụ trong ngoặc đối với các khoản thanh toán tiền mặt
     return trimNote.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
@@ -445,12 +498,23 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
         details: t.items?.map(item => {
           const qty = parseFloat(item.quantity);
           const name = item.product?.name || 'Thịt';
-          // Nếu là ghi nợ nhanh (sản phẩm là Tiền hàng hoặc bắt đầu bằng Tiền), không hiển thị số lượng và đơn vị
+          // Nếu là ghi nợ nhanh (sản phẩm là Tiền hàng hoặc bắt đầu bằng Tiền), ưu tiên hiển thị text ghi chú đã sửa nếu có
           const isQuick = name === 'Tiền hàng' || name.toLowerCase().startsWith('tiền') || t.note === 'Ghi nợ nhanh';
           if (isQuick) {
-            return name;
+            return (t.note && t.note !== 'Ghi nợ nhanh') ? t.note : name;
           }
-          return `${qty}${item.product?.unit || 'kg'} ${name}`;
+          let unitPrice = item.price != null ? Math.round(parseFloat(item.price)) : 0;
+          if (unitPrice <= 0 && qty > 0 && item.amount != null) {
+            unitPrice = Math.round(parseFloat(item.amount) / qty);
+          }
+          let pricePart = '';
+          if (unitPrice > 0) {
+            const shortPrice = unitPrice >= 1000 && unitPrice % 1000 === 0
+              ? String(unitPrice / 1000)
+              : new Intl.NumberFormat('vi-VN').format(unitPrice);
+            pricePart = ` x ${shortPrice}`;
+          }
+          return `${qty}${item.product?.unit || 'kg'} ${name}${pricePart}`;
         }).join(', ')
       }))
     ].sort((a, b) => {
@@ -2669,12 +2733,8 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
                     );
 
                     let displayDetails = item.details ? cleanDisplayNote(item.details) : '';
-                    if (isReturnGoods) {
-                      if (displayDetails === '[Trả hàng nhanh] Trừ tiền công nợ đơn trong ngày' || displayDetails === 'Trả hàng' || displayDetails === 'Trả lại hàng') {
-                        displayDetails = 'Trả lại hàng';
-                      } else if (displayDetails?.startsWith('[Trả hàng nhanh]')) {
-                        displayDetails = displayDetails.replace('[Trả hàng nhanh]', '[Trả lại hàng]');
-                      }
+                    if (isReturnGoods && displayDetails) {
+                      displayDetails = formatReturnOrImportDisplayNote(displayDetails);
                     }
 
                     return (

@@ -53,7 +53,7 @@ const isReturnGoodsPayment = (payment) => {
   const note = (payment.note || '').trim().toLowerCase();
   if (!note) return false;
   return (
-    note.includes('[trả lại hàng]') ||
+    (note.includes('[trả lại hàng]') || note.includes('[nhập]') || note.includes('[trả]')) ||
     note.includes('[trả hàng nhanh]') ||
     note.includes('trả lại hàng') ||
     note.includes('trả hàng') ||

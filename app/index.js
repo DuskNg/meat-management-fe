@@ -494,7 +494,7 @@ export default function DashboardScreen() {
   const isReturnPaymentRecord = (item) => {
     const note = (item?.note || '').trim();
     return (
-      note.includes('[Trả lại hàng]') ||
+      (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) ||
       note.includes('[Trả hàng nhanh]') ||
       note.includes('Trả hàng') ||
       note.includes('Trả lại')
@@ -747,7 +747,7 @@ export default function DashboardScreen() {
     rawList.forEach((p) => {
       const note = (p.note || '').toLowerCase();
       if (
-        note.includes('[trả lại hàng]') ||
+        (note.includes('[trả lại hàng]') || note.includes('[nhập]') || note.includes('[trả]')) ||
         note.includes('[trả hàng]') ||
         note.includes('trả lại hàng') ||
         note.includes('trả hàng')
@@ -3304,7 +3304,7 @@ export default function DashboardScreen() {
                     <Text style={styles.smartDebtMenuIcon}>🧾</Text>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.smartDebtMenuTitle}>Lưu ảnh & video hóa đơn</Text>
-                      <Text style={styles.smartDebtMenuSub}>Lưu ảnh/video (Cloudinary), dán Ctrl+V, quản lý tệp</Text>
+                      <Text style={styles.smartDebtMenuSub}>Lưu ảnh/video (Cloudflare R2), dán Ctrl+V, quản lý tệp</Text>
                     </View>
                   </TouchableOpacity>
 

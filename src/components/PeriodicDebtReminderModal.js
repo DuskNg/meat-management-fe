@@ -276,7 +276,7 @@ export const generateCustomerDebtText = ({
   const isReturn = (p) => {
     const note = p?.note || '';
     return (
-      note.includes('[Trả lại hàng]') ||
+      (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) ||
       note.includes('[Trả hàng nhanh]') ||
       note.includes('[Trả hàng]') ||
       note.toLowerCase().startsWith('trả hàng') ||

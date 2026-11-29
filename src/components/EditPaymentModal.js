@@ -94,7 +94,7 @@ const EditPaymentModal = forwardRef(({ onRefresh, editReturnGoodsModalRef }, ref
       if (!payment) return;
       const trimNote = (payment.note || '').trim();
       const isReturn = (
-        trimNote.includes('[Trả lại hàng]') ||
+        (trimNote.includes('[Trả lại hàng]') || trimNote.includes('[NHẬP]') || trimNote.includes('[TRẢ]')) ||
         trimNote.includes('[Trả hàng nhanh]') ||
         trimNote.includes('Trả hàng') ||
         trimNote.includes('Trả lại')

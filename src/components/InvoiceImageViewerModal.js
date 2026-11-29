@@ -111,7 +111,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
   const [imageLoading, setImageLoading] = useState(true);
   const [imageError, setImageError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  // State đồng bộ Cloudinary khi video lỗi tải từ máy chủ cục bộ
+  // State đồng bộ Cloudflare R2 khi video lỗi tải từ máy chủ cục bộ
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [isMissingFile, setIsMissingFile] = useState(false);
   const [syncedUrls, setSyncedUrls] = useState({}); // lưu cache URL sau khi sync theo id hoặc index
@@ -234,14 +234,15 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
       }
       const isRet = e.type === 'RETURN';
       const amt = parseFloat(e.amount) || 0;
-      const q = parseFloat(e.quantity) || 0;
+      const q = parseFloat(e.quantity ?? e.weight) || 0;
       let p = parseFloat(e.price) || 0;
       if (p <= 0 && q > 0 && amt > 0) {
         p = Math.round(Math.abs(amt) / q);
       }
 
+      const itemName = e.name || e.productName || e.rawName || '';
       let line = isRet ? '[-] TRẢ HÀNG: ' : '• ';
-      line += e.name;
+      line += itemName;
       if (q > 0) line += `: ${q}kg`;
       if (p > 0) line += ` x ${formatCurrency(p)}`;
       line += ` = ${isRet ? '-' : ''}${formatCurrency(Math.abs(amt))}`;
@@ -300,11 +301,11 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
     return resolveMediaUrl(path);
   };
 
-  // URL hiện tại — ưu tiên URL đã được sync Cloudinary nếu có
+  // URL hiện tại — ưu tiên URL đã được sync Cloudflare R2 nếu có
   const rawUrl = currentItem ? (syncedUrls[currentIndex] || currentItem.imageUrl) : '';
   const currentUrl = getFullImageUrl(rawUrl);
 
-  // Hàm tự động thử sync Cloudinary khi video lỗi (chỉ khi có invoiceId và URL còn là /uploads/)
+  // Hàm tự động thử sync Cloudflare R2 khi video lỗi (chỉ khi có invoiceId và URL còn là /uploads/)
   const handleVideoError = async (errCode, errMsg) => {
     const invoiceId = currentItem?.id;
     const isLocalUrl = rawUrl && rawUrl.startsWith('/uploads/');
@@ -825,7 +826,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
           {imageError && (
             <View style={styles.errorContainer}>
               {isSyncingCloud ? (
-                // Đang tự động thử sync Cloudinary
+                // Đang tự động thử sync Cloudflare R2
                 <>
                   <ActivityIndicator size="large" color="#38BDF8" />
                   <Text style={[styles.errorTitle, { color: '#38BDF8', marginTop: 12 }]}>
@@ -841,7 +842,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                   <Text style={styles.errorIcon}>🎬</Text>
                   <Text style={styles.errorTitle}>Video tạm đã hết hạn trên máy chủ</Text>
                   <Text style={styles.errorDesc}>
-                    Dữ liệu AI nhận diện và đơn nợ vẫn được lưu an toàn. Tệp video tạm chỉ lưu 24-48 giờ nếu chưa kịp đồng bộ lên Cloudinary.
+                    Dữ liệu AI nhận diện và đơn nợ vẫn được lưu an toàn. Tệp video tạm chỉ lưu 24-48 giờ nếu chưa kịp đồng bộ lên Cloudflare R2.
                   </Text>
                   <View style={[styles.errorBtnRow, { justifyContent: 'center' }]}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#065F46', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 }}>
@@ -901,7 +902,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                     const errCode = e?.target?.error?.code;
                     const errMsg = e?.target?.error?.message || 'Không xác định';
                     console.error('Lỗi khi tải video hóa đơn trên Web:', currentUrl, `code=${errCode}`, errMsg);
-                    // Gọi hàm xử lý lỗi thông minh (tự sync Cloudinary nếu video iPhone chưa kịp upload)
+                    // Gọi hàm xử lý lỗi thông minh (tự sync Cloudflare R2 nếu video iPhone chưa kịp upload)
                     handleVideoError(errCode, errMsg);
                   }}
                   style={{
@@ -1080,6 +1081,8 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                   .filter((e) => e.type !== 'DAY_TOTAL' && e.type !== 'DAY_PARTIAL_PAID' && e.type !== 'DAY_PARTIAL_REMAINING')
                   .map((item, idx) => {
                     const isReturn = item.type === 'RETURN';
+                    const itemName = item.name || item.productName || item.rawName || '';
+                    const itemQty = item.quantity ?? item.weight;
                     return (
                       <View
                         key={idx}
@@ -1091,7 +1094,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                       >
                         <View style={styles.dayDataColName}>
                           <Text style={[styles.dayDataCellText, styles.dayDataMeatName, isReturn && styles.textRed]}>
-                            {isReturn ? `[TRẢ HÀNG] ${item.name}` : item.name}
+                            {isReturn ? `[TRẢ HÀNG] ${itemName}` : itemName}
                           </Text>
                           {item.customerName && dayData.customerName !== item.customerName ? (
                             <Text style={styles.dayDataBranchNote}>🏢 {item.customerName}</Text>
@@ -1099,7 +1102,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                         </View>
 
                         <Text style={[styles.dayDataCellText, styles.dayDataColQty, isReturn && styles.textRed]}>
-                          {item.quantity != null ? item.quantity : '-'}
+                          {itemQty != null ? itemQty : '-'}
                         </Text>
 
                         <Text style={[styles.dayDataCellText, styles.dayDataColPrice, isReturn && styles.textRed]}>

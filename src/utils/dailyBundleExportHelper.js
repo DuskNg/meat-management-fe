@@ -97,7 +97,7 @@ const isReturnPayment = (p) => {
   if (!p) return false;
   const note = (p.note || '').trim();
   return (
-    note.includes('[Trả lại hàng]') ||
+    (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) ||
     note.includes('[Trả hàng nhanh]') ||
     note.includes('[Trả hàng]') ||
     note.startsWith('Trả hàng') ||
@@ -121,7 +121,7 @@ const parseReturnItems = (note, defaultAmount = 0) => {
 
   let text = note
     .replace(/[-–—:\s]*\[[^\]]*(?:dọn dẹp|cloudinary|không xem được|ảnh\/video|đã xóa)[^\]]*\]/gi, '')
-    .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]/gi, '')
+    .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[NHẬP\]|\[TRẢ\]/gi, '')
     .trim();
   const parts = text.split(/[,;\n]/).map(p => p.trim()).filter(Boolean);
 

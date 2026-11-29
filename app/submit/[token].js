@@ -18,14 +18,14 @@ import { showGlobalToast } from '../../src/store/toastStore';
 import DatePickerInput from '../../src/components/DatePickerInput';
 import ImagePreviewModal from '../../src/components/ImagePreviewModal';
 
-// Helper chuẩn hóa URL hình ảnh/video (hỗ trợ cả link Cloudinary lẫn link cục bộ máy chủ)
+// Helper chuẩn hóa URL hình ảnh/video (hỗ trợ cả link Cloudflare R2 lẫn link cục bộ máy chủ)
 const resolveMediaUrl = (url) => {
   if (!url) return '';
   let finalUrl = url;
   if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('data:') && !url.startsWith('blob:')) {
     finalUrl = `${API_HOST}${url}`;
   }
-  // Với video Cloudinary có đuôi .mov từ iPhone, tự động chuyển sang .mp4 để trình duyệt máy tính Windows xem mượt mà
+  // Với video Cloudflare R2 có đuôi .mov từ iPhone, tự động chuyển sang .mp4 để trình duyệt máy tính Windows xem mượt mà
   if (finalUrl && finalUrl.includes('res.cloudinary.com') && /\.mov(\?.*)?$/i.test(finalUrl)) {
     finalUrl = finalUrl.replace(/\.mov(\?.*)?$/i, '.mp4$1');
   }

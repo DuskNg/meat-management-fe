@@ -126,7 +126,7 @@ const TransactionDetailModal = forwardRef(({
   const isReturnGoodsItem = (item) => {
     if (!item) return false;
     const note = item.note || '';
-    return note.includes('Trả hàng') || note.includes('Trả lại') || note.includes('[Trả lại hàng]') || note.includes('[Trả hàng nhanh]');
+    return note.includes('Trả hàng') || note.includes('Trả lại') || (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) || note.includes('[Trả hàng nhanh]');
   };
 
   // Mở modal xem ảnh hóa đơn phóng to
@@ -381,7 +381,7 @@ const TransactionDetailModal = forwardRef(({
     if (trimNote.startsWith('[Trả hàng nhanh]')) {
       return trimNote.replace('[Trả hàng nhanh]', '[Trả lại hàng]');
     }
-    if (trimNote.startsWith('[Trả lại hàng]')) {
+    if (trimNote.startsWith('[Trả lại hàng]') || trimNote.startsWith('[NHẬP]') || trimNote.startsWith('[TRẢ]')) {
       return trimNote;
     }
     // Bỏ phần ghi chú phụ trong ngoặc đối với các khoản thanh toán tiền mặt

@@ -523,12 +523,16 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
       date: transItem.date,
       note: transItem.note || '',
       totalAmount: transItem.amount || 0,
-      entries: transItem.items.map((it) => ({
-        productName: it.productName || it.rawName || it.product?.name || it.name || 'Món hàng',
-        weight: it.quantity ?? it.weight ?? 0,
-        price: it.price || 0,
-        amount: it.amount || ((it.quantity || 0) * (it.price || 0)),
-      })),
+      entries: transItem.items.map((it) => {
+        const itemName = it.productName || it.rawName || it.product?.name || it.name || 'Món hàng';
+        const itemQty = it.quantity ?? it.weight ?? 0;
+        return {
+          name: itemName,
+          quantity: itemQty,
+          price: it.price || 0,
+          amount: it.amount || (itemQty * (it.price || 0)),
+        };
+      }),
     } : null;
 
     imageViewerRef.current?.open({

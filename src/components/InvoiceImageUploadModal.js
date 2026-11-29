@@ -53,7 +53,7 @@ const formatCurrency = (amount) => {
   }).format(amount || 0).replace('₫', 'đ');
 };
 
-// Chuẩn hóa đường dẫn ảnh đầy đủ (Cloudinary, local uploads, hoặc Cloudflare R2 proxy)
+// Chuẩn hóa đường dẫn ảnh đầy đủ (Cloudflare R2 và local uploads)
 const getFullImageUrl = (path) => {
   return resolveMediaUrl(path);
 };
@@ -439,7 +439,7 @@ const InvoiceImageUploadModal = forwardRef(({ onRefresh, onSuccess, popupModalRe
 
   // Đọc file và xử lý:
   // - Nếu là video: đọc thành chuỗi Data URI base64 nguyên bản (giới hạn khuyến nghị < 80MB)
-  // - Nếu là ảnh: tự động nén nhẹ nếu ảnh quá lớn (> 1600px) để tối ưu lưu trữ Cloudinary
+  // - Nếu là ảnh: tự động nén nhẹ nếu ảnh quá lớn (> 1600px) để tối ưu lưu trữ Cloudflare R2
   const readFileAsBase64 = (file) => {
     return new Promise((resolve) => {
       const isVid = isVideoFile(file);
@@ -936,7 +936,7 @@ const InvoiceImageUploadModal = forwardRef(({ onRefresh, onSuccess, popupModalRe
       popupModalRef.current.show({
         type: 'confirm',
         title: 'Xóa tệp hóa đơn',
-        message: `Bạn có chắc chắn muốn xóa tệp hóa đơn của nhà hàng "${custName}" (ngày ${dateStr}) không? Tệp sẽ bị xóa vĩnh viễn khỏi hệ thống và Cloudinary.`,
+        message: `Bạn có chắc chắn muốn xóa tệp hóa đơn của nhà hàng "${custName}" (ngày ${dateStr}) không? Tệp sẽ bị xóa vĩnh viễn khỏi hệ thống và Cloudflare R2.`,
         onConfirm: async () => {
           try {
             await api.delete(`/transactions/invoices/${invoice.id}`);
@@ -1032,7 +1032,7 @@ const InvoiceImageUploadModal = forwardRef(({ onRefresh, onSuccess, popupModalRe
     }
   };
 
-  // Lưu toàn bộ danh sách ảnh & video hóa đơn lên máy chủ và Cloudinary
+  // Lưu toàn bộ danh sách ảnh & video hóa đơn lên máy chủ và Cloudflare R2
   const handleSubmit = async () => {
     if (imageList.length === 0) {
       showGlobalToast('Danh sách chưa có ảnh hoặc video hóa đơn nào.', 'warning');
@@ -1301,7 +1301,7 @@ const InvoiceImageUploadModal = forwardRef(({ onRefresh, onSuccess, popupModalRe
               </View>
               <View style={styles.headerTextWrap}>
                 <Text style={styles.headerTitle} numberOfLines={1}>HÓA ĐƠN BÁN HÀNG</Text>
-                <Text style={styles.headerSub} numberOfLines={1}>Tải ảnh & video hóa đơn Cloudinary hoặc quản lý tệp đã lưu</Text>
+                <Text style={styles.headerSub} numberOfLines={1}>Tải ảnh & video hóa đơn Cloudflare R2 hoặc quản lý tệp đã lưu</Text>
               </View>
             </View>
 
@@ -1576,7 +1576,7 @@ const InvoiceImageUploadModal = forwardRef(({ onRefresh, onSuccess, popupModalRe
                     <Text style={styles.dropZoneIcon}>📸 🎬</Text>
                     <Text style={styles.dropZoneTitle}>Kéo thả ảnh hoặc video vào đây (hoặc dán Ctrl + V)</Text>
                     <Text style={styles.dropZoneSub}>
-                      Hỗ trợ ảnh hóa đơn (JPG, PNG, WEBP) và video clip (MP4, MOV, WEBM) lưu trữ đám mây Cloudinary
+                      Hỗ trợ ảnh hóa đơn (JPG, PNG, WEBP) và video clip (MP4, MOV, WEBM) lưu trữ đám mây Cloudflare R2
                     </Text>
 
                     <View style={styles.dropZoneActions}>

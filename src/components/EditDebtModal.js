@@ -178,7 +178,12 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
         const firstItem = transaction.items?.[0];
         const itemAmount = firstItem ? parseFloat(firstItem.price) * parseFloat(firstItem.quantity || 1) : parseFloat(transaction.totalAmount || 0);
         setQuickAmountVND(itemAmount || parseFloat(transaction.totalAmount || 0));
-        setQuickProductName(firstItem?.product?.name || 'Tiền hàng');
+        // Ưu tiên hiển thị ghi chú tùy chỉnh nếu là sản phẩm ảo "Tiền hàng" để sửa text không tạo thịt mới
+        const firstProdName = firstItem?.product?.name || 'Tiền hàng';
+        const customQuickText = (transaction.note && transaction.note !== 'Ghi nợ nhanh')
+          ? transaction.note
+          : firstProdName;
+        setQuickProductName(customQuickText);
         setQuickProductId(firstItem?.productId || firstItem?.product?.id || null);
         setQuickProfitPercent(transaction.profitPercent ? String(transaction.profitPercent) : '');
         setCartItems([]);
@@ -462,14 +467,15 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
   };
 
   // ─── Thực thi gửi API cập nhật đơn nợ ─────────────────────────
-  const executeSubmit = async (isoDate, payloadItems, priceChangeReason = null, updateCustomPrice = true) => {
+  const executeSubmit = async (isoDate, payloadItems, priceChangeReason = null, updateCustomPrice = true, overrideNote = undefined) => {
     setError('');
     setLoading(true);
     isSubmittingRef.current = true;
     try {
       const response = await api.put(`/transactions/${transactionId}`, {
         date: isoDate,
-        note: note.trim() || null,
+        note: overrideNote !== undefined ? overrideNote : (note.trim() || null),
+        isQuickDebt: activeTab === 'quick',
         profitPercent: activeTab === 'quick' && quickProfitPercent ? parseFloat(quickProfitPercent) : undefined,
         items: payloadItems,
         priceChangeReason: priceChangeReason || null,
@@ -511,12 +517,15 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
       payloadItems = [
         {
           productId: quickProductId || null,
-          productName: (quickProductName || 'Tiền hàng').trim(),
+          productName: 'Tiền hàng',
+          isQuickDebt: true,
           quantity: 1,
           price: qAmt,
         },
       ];
-      executeSubmit(isoDate, payloadItems, null);
+      const typedText = (quickProductName || '').trim();
+      const quickNoteToSave = (typedText && typedText.toLowerCase() !== 'tiền hàng') ? typedText : (note.trim() || 'Ghi nợ nhanh');
+      executeSubmit(isoDate, payloadItems, null, false, quickNoteToSave);
     } else {
       if (cartItems.length === 0) {
         setError('Vui lòng chọn ít nhất 1 loại thịt vào danh sách.');
