@@ -136,6 +136,7 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
   const [editDate, setEditDate] = useState('');
   const [editNote, setEditNote] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
+  const pendingEditTargetRef = useRef(null);
   const [historyFilterDate, setHistoryFilterDate] = useState('');
 
   // Dropdown zIndex control
@@ -165,6 +166,7 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
       if (options.tab) {
         setActiveTab(options.tab);
       }
+      pendingEditTargetRef.current = options.editTarget || null;
       if (actionToken || (Platform.OS === 'web' && typeof window !== 'undefined' && window.sessionStorage.getItem(`portal_debt_action_${token}`))) {
         const tok = actionToken || window.sessionStorage.getItem(`portal_debt_action_${token}`);
         setActionToken(tok);
@@ -237,6 +239,31 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
       const initialCust = defaultCustId || data.customers?.[0]?.id || '';
       if (!collectCustomerId) setCollectCustomerId(initialCust);
       if (!createCustomerId) setCreateCustomerId(initialCust);
+
+      // Nếu mở từ nút "Sửa" trên hóa đơn xem ảnh, tự động chuyển sang tab sửa và mở đúng đơn ngày đó sau khi xác thực PIN
+      if (pendingEditTargetRef.current) {
+        const target = pendingEditTargetRef.current;
+        pendingEditTargetRef.current = null;
+        setActiveTab('HISTORY');
+        const toVNDateKey = (d) => {
+          if (!d) return '';
+          const vn = new Date(new Date(d).getTime() + 7 * 60 * 60 * 1000);
+          return `${String(vn.getUTCDate()).padStart(2, '0')}/${String(vn.getUTCMonth() + 1).padStart(2, '0')}/${vn.getUTCFullYear()}`;
+        };
+        const txList = data.recentTransactions || [];
+        const matchedTx = txList.find((tx) => {
+          const txDateKey = toVNDateKey(tx.date);
+          if (target.dateKey && txDateKey !== target.dateKey) return false;
+          if (target.customerName && tx.customer?.name) {
+            return tx.customer.name.trim().toLowerCase() === target.customerName.trim().toLowerCase();
+          }
+          return !initialCust || tx.customerId === initialCust;
+        }) || txList.find((tx) => target.dateKey && toVNDateKey(tx.date) === target.dateKey);
+
+        if (matchedTx) {
+          handleStartEditTx(matchedTx);
+        }
+      }
     } catch (err) {
       console.error('Lỗi khi tải dữ liệu thao tác công nợ:', err);
       if (err.response?.status === 401 || err.response?.status === 403) {

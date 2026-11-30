@@ -568,10 +568,51 @@ const buildVolumeSummaryText = (summary, custName, rangeStr) => {
 };
 
 
+// Helper làm tròn số kg 1 chữ số thập phân và tính lại thành tiền nếu khách hàng bật roundQty1Decimal
+const applyCustomerRoundingToTransactions = (transList, cust) => {
+  if (!cust?.roundQty1Decimal) return transList || [];
+  return (transList || []).map((t) => {
+    if (!t.items || t.items.length === 0) return t;
+    let newTotal = 0;
+    const newItems = t.items.map((item) => {
+      const rawName = (item.product?.name || item.productName || 'Thịt').trim();
+      const q = parseFloat(item.quantity);
+      const p = parseFloat(item.price);
+      const origAmt = parseFloat(item.amount) || Math.round((q || 0) * (p || 0));
+      const isQuick =
+        rawName === 'Tiền hàng' ||
+        rawName.toLowerCase().startsWith('tiền') ||
+        t.note === 'Ghi nợ nhanh' ||
+        item.quantity == null ||
+        isNaN(q) ||
+        q <= 0 ||
+        isNaN(p);
+      if (isQuick) {
+        newTotal += origAmt;
+        return item;
+      }
+      const roundedQty = Math.round(q * 10) / 10;
+      const recalculatedAmt = Math.round(roundedQty * p);
+      newTotal += recalculatedAmt;
+      return {
+        ...item,
+        quantity: roundedQty,
+        amount: recalculatedAmt,
+      };
+    });
+    return {
+      ...t,
+      totalAmount: newTotal,
+      items: newItems,
+    };
+  });
+};
+
 // Helper tạo tin nhắn công nợ theo ngày đúng chuẩn gửi Zalo/SMS
 // Quy tắc: Hàng trên cùng là ngày, hàng dưới tên thịt nhân đơn giá thành tiền, hàng cuối cùng là tổng
 const buildDailyMessage = (dateKey, transList, payList, cust) => {
   if (!dateKey) return '';
+  transList = applyCustomerRoundingToTransactions(transList, cust);
 
   // Áp dụng định dạng tin nhắn riêng cho khách hàng Chị Tuyết (Toàn Nga Thái Dũng)
   if (isChiTuyetToanNgaCustomer(cust)) {
@@ -906,6 +947,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
     }
 
     if (!cust) return;
+    transList = applyCustomerRoundingToTransactions(transList, cust);
 
     const activeFrom = customFromDate !== undefined ? customFromDate : fromDate;
     const activeTo = customToDate !== undefined ? customToDate : toDate;
@@ -1727,6 +1769,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
       return;
     }
     if (!cust) return;
+    transList = applyCustomerRoundingToTransactions(transList, cust);
 
     const activeFrom = customFromDate !== undefined ? customFromDate : fromDate;
     const activeTo = customToDate !== undefined ? customToDate : toDate;

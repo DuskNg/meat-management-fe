@@ -6921,7 +6921,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   pcColStt: {
-    width: 30,
+    width: 26,
     flexShrink: 0,
     fontSize: 12,
     fontWeight: '700',
@@ -6932,7 +6932,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minWidth: 0,
+    minWidth: 160,
   },
   pcAvatar: {
     width: 30,
@@ -6955,7 +6955,7 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   pcColDebt: {
-    width: 165,
+    width: 125,
     flexShrink: 0,
     alignItems: 'flex-end',
     justifyContent: 'center',
@@ -6966,7 +6966,7 @@ const styles = StyleSheet.create({
     color: '#DC2626',
   },
   pcColActions: {
-    width: 310,
+    width: 275,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
@@ -6974,7 +6974,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   pcColSupplierActions: {
-    width: 365,
+    width: 275,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',

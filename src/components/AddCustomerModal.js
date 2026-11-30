@@ -25,9 +25,9 @@ const AddCustomerModal = forwardRef(({ onRefresh }, ref) => {
 
   // 1. Phơi bày các hàm điều khiển Modal ra ngoài component cha (App Index)
   useImperativeHandle(ref, () => ({
-    open: () => {
+    open: (defaultName = '') => {
       setVisible(true);
-      setName('');
+      setName(typeof defaultName === 'string' ? defaultName.trim() : '');
       setPhone('');
       setAddress('');
       setNote('');
@@ -58,7 +58,7 @@ const AddCustomerModal = forwardRef(({ onRefresh }, ref) => {
 
       if (response.data.success) {
         setVisible(false);
-        if (onRefresh) onRefresh(); // Tải lại danh sách khách hàng ở trang chủ
+        if (onRefresh) onRefresh(response.data?.data || null); // Tải lại danh sách khách hàng & trả về khách vừa tạo
       } else {
         setError(response.data.message || 'Có lỗi xảy ra khi thêm khách hàng.');
       }

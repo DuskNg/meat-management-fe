@@ -80,7 +80,7 @@ const copyTextToClipboard = async (text) => {
  */
 const InvoiceImageViewerModal = forwardRef((props, ref) => {
   // portalToken + portalSessionToken: chỉ truyền vào khi dùng trong portal khách hàng (không có auth Bearer)
-  const { portalToken, portalSessionToken } = props;
+  const { portalToken, portalSessionToken, onEditDayData } = props;
   const isPortalMode = Boolean(portalToken);
   const { width: windowWidth } = useWindowDimensions();
   const isWide = windowWidth >= 840;
@@ -1056,14 +1056,26 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                     </Text>
                   ) : null}
                 </View>
-                <TouchableOpacity
-                  style={styles.copyDayDataBtn}
-                  onPress={handleCopyDaySummary}
-                  activeOpacity={0.7}
-                  title="Sao chép nội dung hóa đơn"
-                >
-                  <Text style={styles.copyDayDataBtnText}>📋 Sao chép</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {typeof onEditDayData === 'function' && (
+                    <TouchableOpacity
+                      style={[styles.copyDayDataBtn, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}
+                      onPress={() => onEditDayData(dayData)}
+                      activeOpacity={0.7}
+                      title="Sửa đơn nợ ngày này (yêu cầu mã PIN)"
+                    >
+                      <Text style={[styles.copyDayDataBtnText, { color: '#B45309' }]}>✏️ Sửa</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={styles.copyDayDataBtn}
+                    onPress={handleCopyDaySummary}
+                    activeOpacity={0.7}
+                    title="Sao chép nội dung hóa đơn"
+                  >
+                    <Text style={styles.copyDayDataBtnText}>📋 Sao chép</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* Bảng danh sách chi tiết các món thịt */}

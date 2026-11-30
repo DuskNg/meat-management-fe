@@ -24,6 +24,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
+  const [roundQty1Decimal, setRoundQty1Decimal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -36,6 +37,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
       setPhone(customerData.phone || '');
       setAddress(customerData.address || '');
       setNote(customerData.note || '');
+      setRoundQty1Decimal(Boolean(customerData.roundQty1Decimal));
       setError('');
       setVisible(true);
     },
@@ -67,6 +69,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
         phone: phone.replace(/\s+/g, '') || null,
         address: address.trim() || null,
         note: note.trim() || null,
+        roundQty1Decimal,
       });
 
       if (response.data.success) {
@@ -131,6 +134,25 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
               value={note}
               onChangeText={setNote}
             />
+
+            {/* Tùy chọn làm tròn số kg 1 chữ số thập phân khi xuất Portal cho riêng khách này */}
+            <TouchableOpacity
+              style={[styles.optionToggleRow, roundQty1Decimal && styles.optionToggleRowActive]}
+              onPress={() => setRoundQty1Decimal((prev) => !prev)}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.optionCheckbox, roundQty1Decimal && styles.optionCheckboxActive]}>
+                {roundQty1Decimal && <Text style={styles.optionCheckboxTick}>✓</Text>}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionToggleTitle}>
+                  Làm tròn SL 1 số lẻ khi xuất Portal (VD: 3.57 → 3.6)
+                </Text>
+                <Text style={styles.optionToggleDesc}>
+                  Chỉ áp dụng khi xem & xuất ảnh/Excel trên Portal của riêng khách này; tự động tính lại Thành tiền theo số kg đã làm tròn.
+                </Text>
+              </View>
+            </TouchableOpacity>
           </ScrollView>
 
           {/* Các nút hành động to bản dưới chân modal */}
@@ -215,6 +237,52 @@ const styles = StyleSheet.create({
     height: 68, // Giảm chiều cao từ 90 xuống 68
     paddingTop: 12,
     textAlignVertical: 'top', // Dành cho Android
+  },
+  optionToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#F8FAFC',
+    marginBottom: 8,
+  },
+  optionToggleRowActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: '#EFF6FF',
+  },
+  optionCheckbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  optionCheckboxActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primary,
+  },
+  optionCheckboxTick: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  optionToggleTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  optionToggleDesc: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+    lineHeight: 16,
   },
   buttonContainer: {
     flexDirection: 'row', // Chuyển thành row hiển thị nằm ngang cùng hàng

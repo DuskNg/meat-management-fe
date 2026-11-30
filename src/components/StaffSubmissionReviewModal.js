@@ -19,6 +19,7 @@ import ImagePreviewModal from './ImagePreviewModal';
 import StaffSubmissionDetailModal from './StaffSubmissionDetailModal';
 import PopupModal from './PopupModal';
 import AiAliasManagerModal from './AiAliasManagerModal';
+import AddCustomerModal from './AddCustomerModal';
 import PriceChangeReasonModal from './PriceChangeReasonModal';
 import MoneyInput from './MoneyInput';
 import { api, API_HOST, resolveMediaUrl } from '../api/client';
@@ -175,6 +176,7 @@ const InvoiceReviewCard = React.memo(
     onOpenDetail,
     onOpenDropdown,
     onCustomerChange,
+    onQuickAddCustomer,
     onUpdateField,
     onToggleReturnType,
     onAddItem,
@@ -492,14 +494,32 @@ const InvoiceReviewCard = React.memo(
                 </>
               ) : (
                 <>
-                  <Text style={styles.cardFieldLabel}>
-                    {card.isReturn ? 'Khách hàng trả hàng' : 'Khách hàng ghi nợ'} <Text style={{ color: '#EF4444' }}>*</Text>
-                    {sub.detectedCustomerName ? (
-                      <Text style={{ color: '#0EA5E9', fontWeight: 'normal', fontSize: 11.5 }}>
-                        {' '}(AI: "{sub.detectedCustomerName}")
-                      </Text>
-                    ) : null}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4, gap: 6 }}>
+                    <Text style={[styles.cardFieldLabel, { marginBottom: 0, flex: 1 }]} numberOfLines={1}>
+                      {card.isReturn ? 'Khách hàng trả hàng' : 'Khách hàng ghi nợ'} <Text style={{ color: '#EF4444' }}>*</Text>
+                      {sub.detectedCustomerName ? (
+                        <Text style={{ color: '#0EA5E9', fontWeight: 'normal', fontSize: 11.5 }}>
+                          {' '}(AI: "{sub.detectedCustomerName}")
+                        </Text>
+                      ) : null}
+                    </Text>
+                    {!isApproved && onQuickAddCustomer && (
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: '#ECFDF5',
+                          borderWidth: 1,
+                          borderColor: '#6EE7B7',
+                          borderRadius: 6,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                        }}
+                        onPress={() => onQuickAddCustomer(sub.id, sub.detectedCustomerName || '')}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>➕ Thêm khách</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                   <CustomSelect
                     value={card.customer}
                     placeholder="Chọn khách hàng..."
@@ -2883,6 +2903,33 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
   const aiAliasModalRef = useRef(null);
   const priceChangeReasonModalRef = useRef(null);
   const isOpenActionRef = useRef(false);
+  const addCustomerModalRef = useRef(null);
+  const addCustomerTargetSubIdRef = useRef(null);
+
+  // Mở nhanh modal thêm khách hàng mới (điền sẵn tên AI nhận diện nếu có)
+  const handleQuickAddCustomer = (subId, detectedName = '') => {
+    addCustomerTargetSubIdRef.current = subId;
+    addCustomerModalRef.current?.open(detectedName);
+  };
+
+  // Sau khi thêm khách mới: đưa ngay vào dropdown danh sách khách và tự động chọn cho hóa đơn hiện tại
+  const handleCustomerCreated = async (newCustomer) => {
+    const targetSubId = addCustomerTargetSubIdRef.current;
+    addCustomerTargetSubIdRef.current = null;
+    if (newCustomer && newCustomer.id) {
+      setCustomers((prev) => {
+        const filtered = (prev || []).filter((c) => c.id !== newCustomer.id);
+        return [newCustomer, ...filtered];
+      });
+      if (targetSubId) {
+        await handleCustomerChange(targetSubId, newCustomer);
+      }
+      onRefresh?.();
+    } else {
+      await fetchMasterData();
+      onRefresh?.();
+    }
+  };
 
   // Tải danh sách khách hàng, sản phẩm và nhà cung cấp
   const fetchMasterData = async () => {
@@ -2944,7 +2991,18 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
           const [d, m, y] = filterDate.split('/');
           params.date = `${y}-${m}-${d}`;
         }
-        res = await api.get('/staff-submissions', { params });
+        try {
+          res = await api.get('/staff-submissions', { params });
+        } catch (firstErr) {
+          const status = firstErr?.response?.status;
+          // Tự động thử lại 1 lần nếu lỗi mạng tạm thời / timeout / 5xx từ máy chủ
+          if (!status || status >= 500 || firstErr?.code === 'ECONNABORTED') {
+            await new Promise((r) => setTimeout(r, 800));
+            res = await api.get('/staff-submissions', { params });
+          } else {
+            throw firstErr;
+          }
+        }
       }
       if (res?.data?.success) {
         const list = res.data.data || [];
@@ -3042,7 +3100,11 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
       }
     } catch (err) {
       console.error('Lỗi khi tải hóa đơn nhân viên:', err);
-      showGlobalToast('Không thể tải danh sách hóa đơn nhân viên.', 'error');
+      const errDetail = err?.response?.data?.message || err?.message || '';
+      showGlobalToast(
+        errDetail ? `Không thể tải danh sách hóa đơn nhân viên (${errDetail}).` : 'Không thể tải danh sách hóa đơn nhân viên.',
+        'error'
+      );
     } finally {
       setLoading(false);
     }
@@ -5853,6 +5915,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
                       onOpenDetail={(subId) => detailModalRef.current?.open(subId)}
                       onOpenDropdown={(isOpen) => setActiveDropdownSubId(isOpen ? sub.id : null)}
                       onCustomerChange={handleCustomerChange}
+                      onQuickAddCustomer={handleQuickAddCustomer}
                       onUpdateField={updateCardField}
                       onToggleReturnType={toggleCardReturnType}
                       onAddItem={addCardItem}
@@ -5952,7 +6015,11 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
         handleRejectCard={handleRejectCard}
         truongHoangCustIds={truongHoangCustIds}
         onToggleSigned={handleToggleSigned}
+        onQuickAddCustomer={handleQuickAddCustomer}
       />
+
+      {/* Modal thêm nhanh khách hàng mới độc lập ở tầng cao nhất */}
+      <AddCustomerModal ref={addCustomerModalRef} onRefresh={handleCustomerCreated} />
 
       {/* Popup Modal xác nhận - zIndex 9999999 để đè lên StaffSubmissionDetailModal (999999) */}
       <PopupModal ref={popupModalRef} zIndex={9999999} />

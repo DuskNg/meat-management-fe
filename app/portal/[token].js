@@ -519,10 +519,19 @@ const buildInvoiceRows = (
   toDateStr = '',
   sortOrder = 'desc',
   branchList = [],
-  currentCustomerTotalDebt = null
+  currentCustomerTotalDebt = null,
+  roundQty1Decimal = false
 ) => {
   const fromD = parseDDMMYYYY(fromDateStr, false);
   const toD = parseDDMMYYYY(toDateStr, true);
+
+  // Tập khách hàng bật chế độ làm tròn số kg 1 chữ số thập phân khi xuất Portal (tính lại thành tiền)
+  const roundCustomerIds = new Set(
+    (branchList || []).filter((b) => b?.roundQty1Decimal && b?.id).map((b) => b.id)
+  );
+  const roundCustomerNames = new Set(
+    (branchList || []).filter((b) => b?.roundQty1Decimal && b?.name).map((b) => b.name.trim().toLowerCase())
+  );
 
   // 1. Chuẩn bị bản đồ ngày trên TOÀN BỘ lịch sử giao dịch (để tính FIFO xuyên tháng)
   const allDayMap = {};
@@ -591,19 +600,43 @@ const buildInvoiceRows = (
     }
 
     if (tx.items && tx.items.length > 0) {
+      const shouldRoundTx =
+        roundQty1Decimal ||
+        (tx.customerId && roundCustomerIds.has(tx.customerId)) ||
+        (tx.customerName && roundCustomerNames.has(tx.customerName.trim().toLowerCase()));
+
       const txTotalNum = tx.totalAmount != null ? Number(tx.totalAmount) : null;
       const rawItems = tx.items.map((item) => {
-        const rawAmt =
+        const rawName = item.productName || 'THỊT';
+        const origAmt =
           item.amount != null
             ? Number(item.amount)
             : item.total != null
               ? Number(item.total)
               : Math.round(Number(item.quantity) * Number(item.price)) || 0;
-        return { item, amt: rawAmt };
+        const isQuick =
+          rawName === 'Tiền hàng' ||
+          rawName.toLowerCase().startsWith('tiền') ||
+          tx.note === 'Ghi nợ nhanh' ||
+          (Number(item.quantity) === 1 && Number(item.price) === origAmt && rawName.toLowerCase().includes('tiền'));
+
+        // Nếu khách hàng bật làm tròn 1 số lẻ: làm tròn kg (3.57 -> 3.6) và tính lại thành tiền = kg_làm_tròn * đơn giá
+        if (!isQuick && shouldRoundTx && item.quantity != null && item.price != null) {
+          const roundedQty = Math.round(Number(item.quantity) * 10) / 10;
+          const recalculatedAmt = Math.round(roundedQty * Number(item.price));
+          return { item, amt: recalculatedAmt, displayQty: roundedQty, isQuick };
+        }
+
+        return {
+          item,
+          amt: origAmt,
+          displayQty: item.quantity != null ? Number(item.quantity) : null,
+          isQuick,
+        };
       });
       const itemsSum = rawItems.reduce((s, x) => s + x.amt, 0);
-      // Nếu tổng các món lệch so với tx.totalAmount đã lưu trong DB, ưu tiên khớp tuyệt đối theo tx.totalAmount
-      if (txTotalNum != null && !isNaN(txTotalNum) && Math.abs(itemsSum - txTotalNum) >= 1) {
+      // Nếu tổng các món lệch so với tx.totalAmount đã lưu trong DB (khi không bật làm tròn riêng), ưu tiên khớp tuyệt đối theo tx.totalAmount
+      if (!shouldRoundTx && txTotalNum != null && !isNaN(txTotalNum) && Math.abs(itemsSum - txTotalNum) >= 1) {
         if (rawItems.length === 1) {
           rawItems[0].amt = txTotalNum;
         } else if (rawItems.length > 0) {
@@ -611,16 +644,15 @@ const buildInvoiceRows = (
         }
       }
 
-      rawItems.forEach(({ item, amt }) => {
+      rawItems.forEach(({ item, amt, displayQty, isQuick }) => {
         allDayMap[dateKey].meatSum += amt;
         const rawName = item.productName || 'THỊT';
-        const isQuick = rawName === 'Tiền hàng' || rawName.toLowerCase().startsWith('tiền') || tx.note === 'Ghi nợ nhanh' || (Number(item.quantity) === 1 && Number(item.price) === amt && rawName.toLowerCase().includes('tiền'));
 
         allDayMap[dateKey].entries.push({
           type: 'MEAT',
           isQuick,
           name: isQuick ? 'TIỀN HÀNG' : rawName.toUpperCase(),
-          quantity: isQuick ? null : (item.quantity != null ? Number(item.quantity) : null),
+          quantity: isQuick ? null : displayQty,
           unit: item.unit || 'kg',
           price: isQuick ? null : (item.price != null ? Number(item.price) : null),
           amount: amt,
@@ -1243,7 +1275,7 @@ const buildInvoiceRows = (
 const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', toDateStr = '', timePresetLabel = '', branchList = [], isChainViewAll = false) => {
   if (typeof document === 'undefined') return null;
   const startX = 36;
-  const colWidths = [65, 195, 65, 100, 135]; // Tổng chiều rộng 1 panel: 560px
+  const colWidths = [74, 191, 63, 98, 134]; // Tổng chiều rộng 1 panel: 560px
   const panelWidth = colWidths.reduce((a, b) => a + b, 0);
   const isSplit = sortedDays.length > 10;
   const panelGap = 16;
@@ -1273,15 +1305,23 @@ const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', t
     rightDays = sortedDays.slice(bestK);
   }
 
-  const rowHeight = 28;
+  const rowHeight = 34;
   const tableHeaderHeight = 32;
   const summaryRowHeight = 44;
   const startTableY = 74;
 
-  const leftCount = leftDays.reduce((sum, d) => sum + d.entries.length, 0);
-  const rightCount = rightDays.reduce((sum, d) => sum + d.entries.length, 0);
-  const maxRows = Math.max(leftCount, rightCount, 1);
-  const tableContentHeight = maxRows * rowHeight;
+  // Tính chiều cao từng khối ngày (đảm bảo ngày "Hôm nay" 3 dòng không bị chồng chữ)
+  const getDayHeight = (day) => {
+    const baseHeight = day.entries.length * rowHeight;
+    if (day.isToday && day.displayLunarDate) {
+      return Math.max(baseHeight, 44);
+    }
+    return Math.max(baseHeight, rowHeight);
+  };
+
+  const leftHeight = leftDays.reduce((sum, d) => sum + getDayHeight(d), 0);
+  const rightHeight = rightDays.reduce((sum, d) => sum + getDayHeight(d), 0);
+  const tableContentHeight = Math.max(leftHeight, rightHeight, rowHeight);
 
   const paidDetails = totals.paidDetails || [];
   const extraPaidHeight = paidDetails.length > 0 ? (paidDetails.length * 18 + 6) : 0;
@@ -1378,12 +1418,13 @@ const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', t
 
     // Các dòng dữ liệu
     panelDays.forEach((day, dIdx) => {
-      const dayHeight = day.entries.length * rowHeight;
+      const dayHeight = getDayHeight(day);
+      const itemRowHeight = dayHeight / Math.max(day.entries.length, 1);
       const dayStartY = panelY;
 
       day.entries.forEach((entry, idx) => {
-        const itemY = dayStartY + idx * rowHeight;
-        const midY = itemY + rowHeight / 2;
+        const itemY = dayStartY + idx * itemRowHeight;
+        const midY = itemY + itemRowHeight / 2;
 
         // Chỉ bôi màu ở cột Ngày, các dòng món hàng giữ màu chuẩn
         const isDayTotal = entry.type === 'DAY_TOTAL';
@@ -1405,7 +1446,7 @@ const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', t
         }
 
         ctx.fillStyle = rowBg;
-        ctx.fillRect(panelStartX, itemY, panelWidth, rowHeight);
+        ctx.fillRect(panelStartX, itemY, panelWidth, itemRowHeight);
 
         if (isDayTotal) {
           ctx.strokeStyle = '#CBD5E1';
@@ -1480,8 +1521,8 @@ const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', t
             entry.customerName !== nextEntry?.customerName;
 
           ctx.beginPath();
-          ctx.moveTo(pColX[1], itemY + rowHeight);
-          ctx.lineTo(panelStartX + panelWidth, itemY + rowHeight);
+          ctx.moveTo(pColX[1], itemY + itemRowHeight);
+          ctx.lineTo(panelStartX + panelWidth, itemY + itemRowHeight);
 
           if (isBoundary) {
             ctx.strokeStyle = '#64748B'; // Đậm vừa: phân cách cửa hàng
@@ -1516,26 +1557,26 @@ const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', t
 
       if (day.isToday) {
         if (day.displayLunarDate) {
-          // 3 dòng cân đối: Hôm nay / (22/10) / (13/9 âm)
+          // 3 dòng cân đối: Hôm nay / (30/11) / (22/10 âm)
           ctx.fillStyle = '#0F172A';
-          ctx.font = 'bold 11px Arial, sans-serif';
-          ctx.fillText('Hôm nay', pColX[0] + colWidths[0] / 2, dayMidY - 14);
+          ctx.font = 'bold 10.5px Arial, sans-serif';
+          ctx.fillText('Hôm nay', pColX[0] + colWidths[0] / 2, dayMidY - 13);
 
           ctx.fillStyle = '#0F172A';
-          ctx.font = 'bold 12px Arial, sans-serif';
+          ctx.font = 'bold 11.5px Arial, sans-serif';
           ctx.fillText(`(${day.displayDate})`, pColX[0] + colWidths[0] / 2, dayMidY);
 
           ctx.fillStyle = '#64748B';
           ctx.font = '9.5px Arial, sans-serif';
-          ctx.fillText(`(${day.displayLunarDate} âm)`, pColX[0] + colWidths[0] / 2, dayMidY + 12);
+          ctx.fillText(`(${day.displayLunarDate} âm)`, pColX[0] + colWidths[0] / 2, dayMidY + 13);
         } else {
-          // 2 dòng cân đối: Hôm nay / (22/10)
+          // 2 dòng cân đối: Hôm nay / (30/11)
           ctx.fillStyle = '#0F172A';
-          ctx.font = 'bold 11.5px Arial, sans-serif';
-          ctx.fillText('Hôm nay', pColX[0] + colWidths[0] / 2, dayMidY - 8);
+          ctx.font = 'bold 11px Arial, sans-serif';
+          ctx.fillText('Hôm nay', pColX[0] + colWidths[0] / 2, dayMidY - 7);
 
           ctx.fillStyle = '#0F172A';
-          ctx.font = 'bold 12.5px Arial, sans-serif';
+          ctx.font = 'bold 12px Arial, sans-serif';
           ctx.fillText(`(${day.displayDate})`, pColX[0] + colWidths[0] / 2, dayMidY + 8);
         }
       } else {
@@ -2387,6 +2428,7 @@ export default function PortalScreen() {
   const branchList = portalData?.branches || portalInfo?.customers || [];
   const invoiceData = useMemo(() => {
     const custDebt = portalData?.summary?.totalDebt ?? portalData?.summary?.debt ?? null;
+    const shouldRoundCustomer = Boolean(portalData?.currentCustomer?.roundQty1Decimal);
     return buildInvoiceRows(
       portalData?.transactions || [],
       portalData?.payments || [],
@@ -2394,9 +2436,10 @@ export default function PortalScreen() {
       toDate,
       sortOrder,
       branchList,
-      custDebt
+      custDebt,
+      shouldRoundCustomer
     );
-  }, [portalData?.transactions, portalData?.payments, portalData?.summary, fromDate, toDate, sortOrder, branchList]);
+  }, [portalData?.transactions, portalData?.payments, portalData?.summary, portalData?.currentCustomer?.roundQty1Decimal, fromDate, toDate, sortOrder, branchList]);
 
   // Danh sách các ngày chưa có công nợ hoặc thông báo đầy đủ công nợ trong khoảng thời gian đã lọc
   const emptyDaysInfo = useMemo(() => {
@@ -4612,6 +4655,17 @@ export default function PortalScreen() {
         ref={invoiceViewerRef}
         portalToken={token}
         portalSessionToken={sessionToken}
+        onEditDayData={(targetDayData) => {
+          invoiceViewerRef.current?.close();
+          portalDebtActionModalRef.current?.open({
+            tab: 'HISTORY',
+            defaultCustomerId: selectedCustomerId,
+            editTarget: {
+              dateKey: targetDayData?.dateKey || '',
+              customerName: targetDayData?.customerName || '',
+            },
+          });
+        }}
       />
 
       {/* MODAL KIỂM TRA GIÁ THỊT */}

@@ -86,6 +86,7 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
     handleRejectCard,
     truongHoangCustIds,
     onToggleSigned,
+    onQuickAddCustomer,
   } = props;
 
   const { width, height } = useWindowDimensions();
@@ -980,15 +981,33 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
                       </>
                     ) : (
                       <>
-                        <Text style={styles.formFieldLabel}>
-                          {currentCard.isReturn ? 'Khách hàng trả hàng' : 'Khách hàng ghi nợ'}{' '}
-                          <Text style={{ color: '#EF4444' }}>*</Text>
-                          {currentSub.detectedCustomerName ? (
-                            <Text style={{ color: '#0EA5E9', fontWeight: 'normal', fontSize: 12 }}>
-                              {' '}(AI bóc tách: "{currentSub.detectedCustomerName}")
-                            </Text>
-                          ) : null}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 8 }}>
+                          <Text style={[styles.formFieldLabel, { marginBottom: 0, flex: 1 }]} numberOfLines={1}>
+                            {currentCard.isReturn ? 'Khách hàng trả hàng' : 'Khách hàng ghi nợ'}{' '}
+                            <Text style={{ color: '#EF4444' }}>*</Text>
+                            {currentSub.detectedCustomerName ? (
+                              <Text style={{ color: '#0EA5E9', fontWeight: 'normal', fontSize: 12 }}>
+                                {' '}(AI bóc tách: "{currentSub.detectedCustomerName}")
+                              </Text>
+                            ) : null}
+                          </Text>
+                          {!isApproved && onQuickAddCustomer && (
+                            <TouchableOpacity
+                              style={{
+                                backgroundColor: '#ECFDF5',
+                                borderWidth: 1,
+                                borderColor: '#6EE7B7',
+                                borderRadius: 6,
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                              }}
+                              onPress={() => onQuickAddCustomer(currentSub.id, currentSub.detectedCustomerName || '')}
+                              activeOpacity={0.75}
+                            >
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>➕ Thêm khách</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
                         <CustomSelect
                           key={`cust-select-${currentSub.id}`}
                           value={currentCard.customer}
