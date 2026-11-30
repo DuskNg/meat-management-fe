@@ -1193,6 +1193,7 @@ export default function DashboardScreen() {
 
   const renderSupplierItem = ({ item, index }) => {
     const hasDebt = item.debt > 0;
+    const isOverpaid = item.debt < 0;
     const firstLetter = (item.name || 'S').trim().charAt(0).toUpperCase();
 
     // Xác định màu sắc tươi sáng cho nhà cung cấp
@@ -1233,6 +1234,12 @@ export default function DashboardScreen() {
               <Text style={[styles.pcDebtAmount, { color: '#9F1239' }]} numberOfLines={1}>
                 {formatCurrency(item.debt)}
               </Text>
+            ) : isOverpaid ? (
+              <View style={styles.overpaidBadge}>
+                <Text style={styles.overpaidBadgeText} numberOfLines={1}>
+                  Thừa: {formatCurrency(Math.abs(item.debt))}
+                </Text>
+              </View>
             ) : (
               <View style={styles.noDebtBadge}>
                 <Text style={styles.noDebtBadgeText}>Đã trả đủ ✅</Text>
@@ -1316,6 +1323,11 @@ export default function DashboardScreen() {
                 <View style={styles.debtValueContainer}>
                   <Text style={[styles.debtValueAmount, { color: '#9F1239' }]}>{formatCurrency(item.debt)}</Text>
                   <Text style={styles.debtValueLabel}>cần trả lò ⚠️</Text>
+                </View>
+              ) : isOverpaid ? (
+                <View style={styles.debtValueContainer}>
+                  <Text style={[styles.debtValueAmount, { color: '#0369A1' }]}>{formatCurrency(Math.abs(item.debt))}</Text>
+                  <Text style={[styles.debtValueLabel, { color: '#0369A1' }]}>trả thừa 💰</Text>
                 </View>
               ) : (
                 <View style={styles.noDebtBadge}>
@@ -1815,6 +1827,7 @@ export default function DashboardScreen() {
 
   const renderCustomerItem = ({ item, index }) => {
     const hasDebt = item.debt > 0;
+    const isOverpaid = item.debt < 0;
     const isBadDebtCustomer = item.isBadDebt === true;
     // Nhân viên là tài khoản có workspaceMember (thành viên workspace của chủ)
     const isEmployee = !!auth.user?.workspaceMember;
@@ -1875,6 +1888,12 @@ export default function DashboardScreen() {
             <View style={styles.pcColDebt}>
               {hasDebt ? (
                 <Text style={styles.pcDebtAmount} numberOfLines={1}>{formatCurrency(item.debt)}</Text>
+              ) : isOverpaid ? (
+                <View style={styles.overpaidBadge}>
+                  <Text style={styles.overpaidBadgeText} numberOfLines={1}>
+                    Thừa: {formatCurrency(Math.abs(item.debt))}
+                  </Text>
+                </View>
               ) : (
                 <View style={styles.noDebtBadge}>
                   <Text style={styles.noDebtBadgeText}>Hết nợ ✅</Text>
@@ -1883,7 +1902,7 @@ export default function DashboardScreen() {
             </View>
           )}
 
-          <View style={styles.pcColSupplierActions}>
+          <View style={styles.pcColActions}>
             {isEmployee ? (
               <TouchableOpacity
                 style={styles.addDebtBtn}
@@ -2035,6 +2054,11 @@ export default function DashboardScreen() {
                     <View style={styles.debtValueContainer}>
                       <Text style={styles.debtValueAmount}>{formatCurrency(item.debt)}</Text>
                       <Text style={styles.debtValueLabel}>còn nợ ⚠️</Text>
+                    </View>
+                  ) : isOverpaid ? (
+                    <View style={styles.debtValueContainer}>
+                      <Text style={[styles.debtValueAmount, { color: '#0369A1' }]}>{formatCurrency(Math.abs(item.debt))}</Text>
+                      <Text style={[styles.debtValueLabel, { color: '#0369A1' }]}>trả thừa 💰</Text>
                     </View>
                   ) : (
                     <View style={styles.noDebtBadge}>
@@ -3094,84 +3118,84 @@ export default function DashboardScreen() {
             )}
 
             <View style={isDesktop ? styles.desktopMainCol : { flex: 1 }}>
-          {/* TỔNG TIỀN NỢ NHÀ CUNG CẤP */}
-          <View style={styles.summaryCardSupplier}>
-            <Text style={styles.summaryLabelSupplier}>📦 TỔNG NỢ LÒ / NHÀ CUNG CẤP:</Text>
-            <Text style={styles.summaryValueSupplier}>{formatCurrency(totalSupplierDebt)}</Text>
-          </View>
+              {/* TỔNG TIỀN NỢ NHÀ CUNG CẤP */}
+              <View style={styles.summaryCardSupplier}>
+                <Text style={styles.summaryLabelSupplier}>📦 TỔNG NỢ LÒ / NHÀ CUNG CẤP:</Text>
+                <Text style={styles.summaryValueSupplier}>{formatCurrency(totalSupplierDebt)}</Text>
+              </View>
 
-          {/* NÚT THÊM NHÀ CUNG CẤP & ĐỐI SOÁT LÃI/LỖ */}
-          <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 0, marginBottom: 4, gap: 8 }}>
-            <TouchableOpacity
-              style={[styles.addSupplierButtonFull, { flex: 1, marginHorizontal: 0 }]}
-              onPress={() => addSupplierModalRef.current?.open()}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.addSupplierButtonFullText}>➕ THÊM NCC</Text>
-            </TouchableOpacity>
+              {/* NÚT THÊM NHÀ CUNG CẤP & ĐỐI SOÁT LÃI/LỖ */}
+              <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 0, marginBottom: 4, gap: 8 }}>
+                <TouchableOpacity
+                  style={[styles.addSupplierButtonFull, { flex: 1, marginHorizontal: 0 }]}
+                  onPress={() => addSupplierModalRef.current?.open()}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.addSupplierButtonFullText}>➕ THÊM NCC</Text>
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[
-                styles.addSupplierButtonFull,
-                { flex: 1, marginHorizontal: 0, backgroundColor: '#0284C7', borderColor: '#0369A1' },
-              ]}
-              onPress={() => profitManagementModalRef.current?.open()}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.addSupplierButtonFullText, { color: '#FFFFFF' }]}>📈 ĐỐI SOÁT LÃI/LỖ</Text>
-            </TouchableOpacity>
-          </View>
+                <TouchableOpacity
+                  style={[
+                    styles.addSupplierButtonFull,
+                    { flex: 1, marginHorizontal: 0, backgroundColor: '#0284C7', borderColor: '#0369A1' },
+                  ]}
+                  onPress={() => profitManagementModalRef.current?.open()}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.addSupplierButtonFullText, { color: '#FFFFFF' }]}>📈 ĐỐI SOÁT LÃI/LỖ</Text>
+                </TouchableOpacity>
+              </View>
 
-          {/* Ô TÌM KIẾM NHANH NHÀ CUNG CẤP */}
-          <View style={styles.searchContainer}>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="🔍 Tìm nhà cung cấp thịt..."
-              placeholderTextColor={COLORS.textLight}
-              value={search}
-              onChangeText={setSearch}
-            />
-            {search ? (
-              <TouchableOpacity style={styles.clearSearch} onPress={() => setSearch('')}>
-                <Text style={styles.clearSearchText}>✕</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
+              {/* Ô TÌM KIẾM NHANH NHÀ CUNG CẤP */}
+              <View style={styles.searchContainer}>
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="🔍 Tìm nhà cung cấp thịt..."
+                  placeholderTextColor={COLORS.textLight}
+                  value={search}
+                  onChangeText={setSearch}
+                />
+                {search ? (
+                  <TouchableOpacity style={styles.clearSearch} onPress={() => setSearch('')}>
+                    <Text style={styles.clearSearchText}>✕</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
 
-          <View style={styles.listHeaderContainer}>
-            <Text style={styles.listHeaderSupplier}>📂 DANH SÁCH NHÀ CUNG CẤP ({filteredSuppliers.length})</Text>
-          </View>
+              <View style={styles.listHeaderContainer}>
+                <Text style={styles.listHeaderSupplier}>📂 DANH SÁCH NHÀ CUNG CẤP ({filteredSuppliers.length})</Text>
+              </View>
 
-          {/* DANH SÁCH NHÀ CUNG CẤP */}
-          {isLoadingSuppliers ? (
-            <ActivityIndicator size="large" color="#7F1D1D" style={{ marginTop: 40 }} />
-          ) : (
-            <FlatList
-              data={filteredSuppliers}
-              renderItem={renderSupplierItem}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={isDesktop ? styles.pcListContent : styles.listContent}
-              refreshing={isRefetchingSuppliers}
-              onRefresh={refetchSuppliers}
-              CellRendererComponent={CustomCellRenderer}
-              stickyHeaderIndices={isDesktop && filteredSuppliers.length > 0 ? [0] : undefined}
-              ListHeaderComponent={
-                isDesktop && filteredSuppliers.length > 0 ? (
-                  <View style={styles.pcTableHeader}>
-                    <Text style={[styles.pcTableHeaderText, styles.pcColStt]}>#</Text>
-                    <Text style={[styles.pcTableHeaderText, styles.pcColCustomer]}>NHÀ CUNG CẤP</Text>
-                    <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>NỢ PHẢI TRẢ</Text>
-                    <Text style={[styles.pcTableHeaderText, styles.pcColSupplierActions, { textAlign: 'center' }]}>THAO TÁC</Text>
-                  </View>
-                ) : null
-              }
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Text style={styles.emptyText}>Chưa có nhà cung cấp nào. Hãy nhấn nút dưới đáy để thêm!</Text>
-                </View>
-              }
-            />
-          )}
+              {/* DANH SÁCH NHÀ CUNG CẤP */}
+              {isLoadingSuppliers ? (
+                <ActivityIndicator size="large" color="#7F1D1D" style={{ marginTop: 40 }} />
+              ) : (
+                <FlatList
+                  data={filteredSuppliers}
+                  renderItem={renderSupplierItem}
+                  keyExtractor={(item) => item.id}
+                  contentContainerStyle={isDesktop ? styles.pcListContent : styles.listContent}
+                  refreshing={isRefetchingSuppliers}
+                  onRefresh={refetchSuppliers}
+                  CellRendererComponent={CustomCellRenderer}
+                  stickyHeaderIndices={isDesktop && filteredSuppliers.length > 0 ? [0] : undefined}
+                  ListHeaderComponent={
+                    isDesktop && filteredSuppliers.length > 0 ? (
+                      <View style={styles.pcTableHeader}>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColStt]}>#</Text>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColCustomer]}>NHÀ CUNG CẤP</Text>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>NỢ PHẢI TRẢ</Text>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColSupplierActions, { textAlign: 'center' }]}>THAO TÁC</Text>
+                      </View>
+                    ) : null
+                  }
+                  ListEmptyComponent={
+                    <View style={styles.emptyContainer}>
+                      <Text style={styles.emptyText}>Chưa có nhà cung cấp nào. Hãy nhấn nút dưới đáy để thêm!</Text>
+                    </View>
+                  }
+                />
+              )}
             </View>
 
             {isDesktop && (
@@ -4049,7 +4073,7 @@ export default function DashboardScreen() {
                       {!auth.user?.workspaceMember && (
                         <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>CÔNG NỢ</Text>
                       )}
-                      <Text style={[styles.pcTableHeaderText, styles.pcColSupplierActions, { textAlign: 'center' }]}>THAO TÁC</Text>
+                      <Text style={[styles.pcTableHeaderText, styles.pcColActions, { textAlign: 'center' }]}>THAO TÁC</Text>
                     </View>
                   ) : null
                 }
@@ -4952,6 +4976,7 @@ const styles = StyleSheet.create({
   addDebtBtn: {
     paddingVertical: 4,
     paddingHorizontal: 9,
+    paddingHorizontal: 6,
     borderRadius: 7,
     backgroundColor: '#FFF1F1', // Nền đỏ pastel nhạt
     borderWidth: 1,
@@ -4962,6 +4987,7 @@ const styles = StyleSheet.create({
   },
   addDebtBtnText: {
     fontSize: 12,
+    fontSize: 11.5,
     fontWeight: 'bold',
     color: COLORS.danger, // Màu đỏ ghi nợ thương hiệu
   },
@@ -5095,6 +5121,19 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: 'bold',
     color: '#047857',
+  },
+  overpaidBadge: {
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 3,
+    paddingHorizontal: 7,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  overpaidBadgeText: {
+    fontSize: 11.5,
+    fontWeight: 'bold',
+    color: '#0369A1',
   },
   cardDivider: {
     height: 1,
@@ -5270,6 +5309,7 @@ const styles = StyleSheet.create({
   viewDebtBtn: {
     paddingVertical: 4,
     paddingHorizontal: 9,
+    paddingHorizontal: 6,
     borderRadius: 7,
     backgroundColor: '#EFF6FF', // Nền xanh da trời nhẹ
     borderWidth: 1,
@@ -5280,6 +5320,7 @@ const styles = StyleSheet.create({
   },
   viewDebtBtnText: {
     fontSize: 12,
+    fontSize: 11.5,
     fontWeight: 'bold',
     color: '#0068FF', // Màu xanh Zalo
   },
@@ -5287,6 +5328,7 @@ const styles = StyleSheet.create({
   exportDebtBtn: {
     paddingVertical: 4,
     paddingHorizontal: 9,
+    paddingHorizontal: 6,
     borderRadius: 7,
     backgroundColor: '#FFFFFF', // Màu trắng nổi bật trên nền thẻ pastel
     borderWidth: 1,
@@ -5297,6 +5339,7 @@ const styles = StyleSheet.create({
   },
   exportDebtBtnText: {
     fontSize: 12,
+    fontSize: 11.5,
     fontWeight: 'bold',
     color: COLORS.primaryDark, // Màu xanh lá cây đậm thương hiệu
   },
@@ -5304,6 +5347,7 @@ const styles = StyleSheet.create({
   returnGoodsBtn: {
     paddingVertical: 4,
     paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderRadius: 7,
     backgroundColor: '#FFFBEB', // Nền hổ phách nhạt
     borderWidth: 1,
@@ -5314,6 +5358,7 @@ const styles = StyleSheet.create({
   },
   returnGoodsBtnText: {
     fontSize: 12,
+    fontSize: 11.5,
     fontWeight: 'bold',
     color: '#D97706', // Chữ màu hổ phách/cam
   },
@@ -6893,11 +6938,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     paddingVertical: 8,
     paddingHorizontal: 12,
+    paddingHorizontal: 8,
     borderTopLeftRadius: 10,
     borderTopRightRadius: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 8,
+    gap: 6,
   },
   pcTableHeaderText: {
     fontSize: 11,
@@ -6910,18 +6957,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     paddingVertical: 7,
     paddingHorizontal: 12,
+    paddingHorizontal: 8,
     borderBottomWidth: 1,
     borderLeftWidth: 1,
     borderRightWidth: 1,
     borderColor: '#E2E8F0',
     position: 'relative',
     gap: 8,
+    gap: 6,
   },
   pcTableRowAlt: {
     backgroundColor: '#F8FAFC',
   },
   pcColStt: {
     width: 26,
+    width: 22,
     flexShrink: 0,
     fontSize: 12,
     fontWeight: '700',
@@ -6933,6 +6983,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minWidth: 160,
+    minWidth: 115,
   },
   pcAvatar: {
     width: 30,
@@ -6955,31 +7006,32 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   pcColDebt: {
-    width: 125,
+    width: 130,
     flexShrink: 0,
+    paddingRight: 8,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
   pcDebtAmount: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#DC2626',
   },
   pcColActions: {
-    width: 275,
+    width: 288,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 5,
+    gap: 4,
   },
   pcColSupplierActions: {
-    width: 275,
+    width: 345,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 5,
+    gap: 4,
   },
   pcStatCardGreen: {
     backgroundColor: '#ECFDF5',
