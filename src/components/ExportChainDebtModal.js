@@ -39,6 +39,7 @@ const ExportChainDebtModal = forwardRef((props, ref) => {
   const [onExportSingleImageCallback, setOnExportSingleImageCallback] = useState(null);
   const [onExportSingleExcelCallback, setOnExportSingleExcelCallback] = useState(null);
   const [currentBranchId, setCurrentBranchId] = useState(null);
+  const [splitCount, setSplitCount] = useState('1'); // Số ảnh muốn chia khi xuất ảnh (mặc định 1 = không chia)
 
   // Mở modal và nhận dữ liệu các cơ sở cùng hàm callback xuất Ảnh / Excel
   useImperativeHandle(ref, () => ({
@@ -58,6 +59,7 @@ const ExportChainDebtModal = forwardRef((props, ref) => {
       setOnExportSingleExcelCallback(() => opts.onExportSingleExcel);
       setStep('options');
       setSearchQuery('');
+      setSplitCount('1');
       setVisible(true);
     },
     close: () => {
@@ -71,10 +73,11 @@ const ExportChainDebtModal = forwardRef((props, ref) => {
 
   // Xử lý chọn xuất ảnh tất cả các quán
   const handleSelectExportAll = () => {
+    const activeSplit = Math.max(1, parseInt(splitCount, 10) || 1);
     setVisible(false);
     if (onExportAllCallback) {
       setTimeout(() => {
-        onExportAllCallback();
+        onExportAllCallback(activeSplit);
       }, 100);
     }
   };
@@ -91,10 +94,11 @@ const ExportChainDebtModal = forwardRef((props, ref) => {
 
   // Xử lý khi người dùng chọn một quán cụ thể để xuất ảnh
   const handleSelectBranch = (branch) => {
+    const activeSplit = Math.max(1, parseInt(splitCount, 10) || 1);
     setVisible(false);
     if (onExportBranchCallback) {
       setTimeout(() => {
-        onExportBranchCallback(branch);
+        onExportBranchCallback(branch, activeSplit);
       }, 100);
     }
   };
@@ -111,10 +115,11 @@ const ExportChainDebtModal = forwardRef((props, ref) => {
 
   // Xử lý xuất ảnh cho nhà hàng đơn lẻ (hoặc cơ sở đang lọc)
   const handleSelectSingleImage = () => {
+    const activeSplit = Math.max(1, parseInt(splitCount, 10) || 1);
     setVisible(false);
     if (onExportSingleImageCallback) {
       setTimeout(() => {
-        onExportSingleImageCallback();
+        onExportSingleImageCallback(activeSplit);
       }, 100);
     }
   };
@@ -160,6 +165,22 @@ const ExportChainDebtModal = forwardRef((props, ref) => {
           >
             <Text style={styles.closeBtnText}>✕</Text>
           </TouchableOpacity>
+        </View>
+
+        {/* Tùy chọn tự nhập số ảnh muốn chia khi xuất ảnh công nợ (mặc định 1 = không chia) */}
+        <View style={styles.splitRow}>
+          <Text style={styles.splitRowLabel}>🖼️ Chia ảnh công nợ (mặc định 1 = không chia):</Text>
+          <View style={styles.splitInputBox}>
+            <TextInput
+              style={styles.splitInput}
+              value={splitCount}
+              onChangeText={(txt) => setSplitCount(txt.replace(/[^0-9]/g, '').slice(0, 2))}
+              keyboardType="numeric"
+              placeholder="1"
+              maxLength={2}
+            />
+            <Text style={styles.splitUnitText}>ảnh</Text>
+          </View>
         </View>
 
         {!isChain ? (
@@ -801,5 +822,50 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#475569',
     letterSpacing: 0.3,
+  },
+  splitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 12,
+    gap: 8,
+  },
+  splitRowLabel: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  splitInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    gap: 4,
+  },
+  splitInput: {
+    width: 30,
+    textAlign: 'center',
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+    paddingVertical: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: '#94A3B8',
+  },
+  splitUnitText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#475569',
   },
 });

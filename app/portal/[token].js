@@ -558,7 +558,6 @@ export default function PortalScreen() {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [exportingImage, setExportingImage] = useState(false);
-  const [exportSplitCount, setExportSplitCount] = useState('1'); // Số ảnh muốn chia khi xuất công nợ (mặc định 1 = không chia)
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -1078,7 +1077,7 @@ export default function PortalScreen() {
   }, [searchKeyword, displayInvoiceData]);
 
   // Xuất ảnh bảng kê (Canvas) để xem phóng to hoặc tải về / gửi Zalo
-  const handleExportCanvasImage = async () => {
+  const handleExportCanvasImage = async (splitCount = 1) => {
     const targetData = displayInvoiceData;
     if (!targetData?.sortedDays || targetData.sortedDays.length === 0) {
       showGlobalToast('Không có dữ liệu giao dịch trong khoảng thời gian này để xuất ảnh.', 'warning');
@@ -1091,7 +1090,7 @@ export default function PortalScreen() {
       const presetObj = TIME_PRESETS.find((p) => p.key === timePreset);
       const presetLabel = presetObj ? presetObj.label : 'Tùy chọn';
 
-      const activeSplitCount = Math.max(1, parseInt(exportSplitCount, 10) || 1);
+      const activeSplitCount = Math.max(1, parseInt(splitCount, 10) || 1);
       const pageUrls = drawInvoicePages(
         targetData.sortedDays,
         targetData.totals,
@@ -1152,7 +1151,7 @@ export default function PortalScreen() {
   };
 
   // Xuất ảnh bảng kê của một nhà hàng cụ thể trong chuỗi
-  const handleExportSingleBranch = async (branch) => {
+  const handleExportSingleBranch = async (branch, splitCount = 1) => {
     if (!branch) return;
     const branchName = branch.name;
     const branchId = branch.id;
@@ -1187,7 +1186,7 @@ export default function PortalScreen() {
       const presetObj = TIME_PRESETS.find((p) => p.key === timePreset);
       const presetLabel = presetObj ? presetObj.label : 'Tùy chọn';
 
-      const activeSplitCount = Math.max(1, parseInt(exportSplitCount, 10) || 1);
+      const activeSplitCount = Math.max(1, parseInt(splitCount, 10) || 1);
       const pageUrls = drawInvoicePages(
         branchInvoiceData.sortedDays,
         branchInvoiceData.totals,
@@ -1242,10 +1241,10 @@ export default function PortalScreen() {
   };
 
   // Xuất ảnh bảng kê riêng cho từng nhà hàng trong chuỗi (Mỗi quán 1 ảnh riêng biệt)
-  const handleExportAllBranches = async () => {
+  const handleExportAllBranches = async (splitCount = 1) => {
     const allBranches = portalData?.branches || portalInfo?.customers || [];
     if (allBranches.length === 0) {
-      handleExportCanvasImage();
+      handleExportCanvasImage(splitCount);
       return;
     }
 
@@ -1277,7 +1276,7 @@ export default function PortalScreen() {
         );
 
         if (branchInvoiceData?.sortedDays && branchInvoiceData.sortedDays.length > 0) {
-          const activeSplitCount = Math.max(1, parseInt(exportSplitCount, 10) || 1);
+          const activeSplitCount = Math.max(1, parseInt(splitCount, 10) || 1);
           const pageUrls = drawInvoicePages(
             branchInvoiceData.sortedDays,
             branchInvoiceData.totals,
@@ -1917,10 +1916,10 @@ export default function PortalScreen() {
                 s: linkStyle,
                 ...(directOpenUrl
                   ? {
-                      hyperlink: directOpenUrl,
-                      tooltip:
-                        'Di chuột vào ô để xem ảnh hóa đơn ngay trên Sheet 1, hoặc bấm chuột trái để mở ảnh gốc phóng to',
-                    }
+                    hyperlink: directOpenUrl,
+                    tooltip:
+                      'Di chuột vào ô để xem ảnh hóa đơn ngay trên Sheet 1, hoặc bấm chuột trái để mở ảnh gốc phóng to',
+                  }
                   : {}),
                 ...(embeddedCommentImg ? { commentImage: embeddedCommentImg } : {}),
               };
@@ -2237,11 +2236,11 @@ export default function PortalScreen() {
       rangeLabel,
       branches: portalData?.branches || portalInfo?.customers || [],
       currentCustomerId: selectedCustomerId,
-      onExportAll: () => {
-        handleExportAllBranches();
+      onExportAll: (splitCount) => {
+        handleExportAllBranches(splitCount);
       },
-      onExportBranch: (branch) => {
-        handleExportSingleBranch(branch);
+      onExportBranch: (branch, splitCount) => {
+        handleExportSingleBranch(branch, splitCount);
       },
       onExportExcelAll: () => {
         if (isChainViewAll) {
@@ -2253,8 +2252,8 @@ export default function PortalScreen() {
       onExportExcelBranch: (branch) => {
         handleExportSingleBranchExcel(branch);
       },
-      onExportSingleImage: () => {
-        handleExportCanvasImage();
+      onExportSingleImage: (splitCount) => {
+        handleExportCanvasImage(splitCount);
       },
       onExportSingleExcel: () => {
         handleExportCurrentExcel();
@@ -2574,20 +2573,6 @@ export default function PortalScreen() {
 
                 {/* CÁC NÚT THAO TÁC CÔNG NỢ & XUẤT BẢNG KÊ */}
                 <View style={styles.actionButtonsRow}>
-                  {/* Ô tự nhập số ảnh muốn chia khi xuất công nợ (mặc định 1 = không chia) */}
-                  <View style={styles.splitCountBox}>
-                    <Text style={styles.splitCountLabel}>Chia</Text>
-                    <TextInput
-                      style={styles.splitCountInput}
-                      value={exportSplitCount}
-                      onChangeText={(txt) => setExportSplitCount(txt.replace(/[^0-9]/g, '').slice(0, 2))}
-                      keyboardType="numeric"
-                      placeholder="1"
-                      maxLength={2}
-                    />
-                    <Text style={styles.splitCountLabel}>ảnh</Text>
-                  </View>
-
                   <TouchableOpacity
                     style={styles.exportDebtBtn}
                     onPress={handleExportDebtPress}

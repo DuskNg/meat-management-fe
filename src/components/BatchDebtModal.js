@@ -657,8 +657,9 @@ const BatchDebtModal = forwardRef(({ onRefresh }, ref) => {
           note: 'Ghi nợ nhanh',
           source: 'BATCH_QUICK',
           isBatch: true,
+          isQuickDebt: true,
           profitPercent,
-          items: [{ productName: 'Tiền hàng', quantity: 1, price: amount }],
+          items: [{ productName: 'Tiền hàng', isQuickDebt: true, quantity: 1, price: amount }],
         });
       });
 

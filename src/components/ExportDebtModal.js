@@ -163,14 +163,20 @@ const formatPaymentNote = (note, paidAt) => {
   return trimNote;
 };
 
-// Helper kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" hay không
+// Helper kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" / "Nhập hàng" hay không
 const isReturnPayment = (p) => {
   if (!p) return false;
-  const trimNote = (p.note || '').trim();
+  const trimNote = (p.note || '').trim().toLowerCase();
   return (
-    trimNote.includes('Trả lại hàng') ||
-    trimNote.includes('Trả hàng') ||
-    trimNote.includes('Trả lại')
+    trimNote.includes('[trả]') ||
+    trimNote.includes('[nhập]') ||
+    trimNote.includes('[trả lại hàng]') ||
+    trimNote.includes('[trả hàng nhanh]') ||
+    trimNote.includes('[trả hàng]') ||
+    trimNote.includes('[nhập hàng]') ||
+    trimNote.includes('trả lại hàng') ||
+    trimNote.includes('trả hàng') ||
+    trimNote.includes('trả lại')
   );
 };
 
@@ -386,7 +392,7 @@ const computeMeatVolumeSummary = (filteredTrans, filteredPays) => {
       const returnItems = parseReturnItems(p.note, parseFloat(p.amount || 0));
       returnItems.forEach(ritem => {
         if (ritem.quantity && ritem.quantity > 0) {
-          const cleanReturnName = ritem.name.replace(/\[TRẢ HÀNG\]|\[TRẢ LẠI HÀNG\]|\[NHẬP HÀNG\]/gi, '').trim().toUpperCase();
+          const cleanReturnName = ritem.name.replace(/\[TRẢ HÀNG\]|\[TRẢ LẠI HÀNG\]|\[NHẬP HÀNG\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim().toUpperCase();
           for (const key of Object.keys(map)) {
             if (key.includes(cleanReturnName) || cleanReturnName.includes(key)) {
               map[key].quantity = Math.max(0, map[key].quantity - ritem.quantity);
@@ -511,7 +517,7 @@ const computeDetailedVolumeSummary = (filteredTrans, filteredPays) => {
       const returnItems = parseReturnItems(p.note, parseFloat(p.amount || 0));
       returnItems.forEach(ritem => {
         if (ritem.quantity && ritem.quantity > 0) {
-          const cleanReturnName = ritem.name.replace(/\[TRẢ HÀNG\]|\[TRẢ LẠI HÀNG\]|\[NHẬP HÀNG\]/gi, '').trim().toLowerCase();
+          const cleanReturnName = ritem.name.replace(/\[TRẢ HÀNG\]|\[TRẢ LẠI HÀNG\]|\[NHẬP HÀNG\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim().toLowerCase();
           for (const key of Object.keys(map)) {
             const entry = map[key];
             if (key.includes(cleanReturnName) || cleanReturnName.includes(entry.name.toLowerCase())) {
@@ -706,7 +712,7 @@ const buildDailyMessage = (dateKey, transList, payList, cust) => {
     const amt = parseFloat(alloc.amount || 0);
     if (alloc.isReturn) {
       totalReturn += amt;
-      let cleanNote = alloc.note ? alloc.note.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]/g, '').trim() : '';
+      let cleanNote = alloc.note ? alloc.note.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim() : '';
       cleanNote = cleanNote.replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng)\s*[:-]?\s*/gi, '').trim();
       if (cleanNote) {
         lines.push(`- Trả lại hàng: ${cleanNote} (-${new Intl.NumberFormat('vi-VN').format(amt)} đ)`);
@@ -1938,53 +1944,54 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                   {/* PHẦN HIỂN THỊ XEM TRƯỚC VÀ NÚT TẢI */}
                   {imageUri && !generating && (
                     <View style={styles.previewBox}>
-                      <View style={styles.previewHeaderRow}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <Text style={styles.sectionLabelInline}>Bảng ảnh xem trước:</Text>
-                          {/* Ô nhập số ảnh muốn chia (mặc định 1 = không chia) */}
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3 }}>
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>Chia:</Text>
-                            <TextInput
-                              style={{ width: 32, textAlign: 'center', fontSize: 13, fontWeight: '800', color: '#0F172A', paddingVertical: 1, borderBottomWidth: 1, borderBottomColor: '#94A3B8' }}
-                              value={splitImageCount}
-                              onChangeText={(txt) => {
-                                const cleaned = txt.replace(/[^0-9]/g, '').slice(0, 2);
-                                setSplitImageCount(cleaned);
-                                const num = parseInt(cleaned, 10);
-                                if (!isNaN(num) && num >= 1 && customer) {
-                                  generateDebtImage(transactions, payments, customer, fromDate, toDate, num);
-                                }
-                              }}
-                              keyboardType="numeric"
-                              placeholder="1"
-                            />
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>ảnh</Text>
-                          </View>
+                      {/* Hàng 1: Tiêu đề + Ô nhập số ảnh muốn chia */}
+                      <View style={[styles.previewHeaderRow, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }]}>
+                        <Text style={styles.sectionLabelInline}>Bảng ảnh xem trước:</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>Chia:</Text>
+                          <TextInput
+                            style={{ width: 30, textAlign: 'center', fontSize: 13, fontWeight: '800', color: '#0F172A', paddingVertical: 1, borderBottomWidth: 1, borderBottomColor: '#94A3B8' }}
+                            value={splitImageCount}
+                            onChangeText={(txt) => {
+                              const cleaned = txt.replace(/[^0-9]/g, '').slice(0, 2);
+                              setSplitImageCount(cleaned);
+                              const num = parseInt(cleaned, 10);
+                              if (!isNaN(num) && num >= 1 && customer) {
+                                generateDebtImage(transactions, payments, customer, fromDate, toDate, num);
+                              }
+                            }}
+                            keyboardType="numeric"
+                            placeholder="1"
+                          />
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>ảnh</Text>
                         </View>
-                        <View style={styles.inlineButtonsGroup}>
-                          <TouchableOpacity
-                            style={styles.previewZoomButtonInline}
-                            onPress={() => imagePreviewModalRef.current?.open(imageUri, { autoFitWidth: isMobileDevice() })}
-                            activeOpacity={0.8}
-                          >
-                            <Text style={styles.previewZoomButtonText}>
-                              🔍 PHÓNG TO
-                            </Text>
-                          </TouchableOpacity>
+                      </View>
 
-                          <TouchableOpacity
-                            style={[
-                              styles.downloadButtonInline,
-                              isMobileDevice() ? styles.zaloActiveColor : styles.normalActiveColor
-                            ]}
-                            onPress={handleDownloadImage}
-                            activeOpacity={0.8}
-                          >
-                            <Text style={styles.downloadButtonInlineText}>
-                              {isMobileDevice() ? '💬 CHUYỂN TIẾP ZALO' : '💾 TẢI ẢNH VỀ MÁY'}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
+                      {/* Hàng 2: 2 nút thao tác dàn đều 100% chiều ngang để không bao giờ bị tràn trên Mobile */}
+                      <View style={[styles.inlineButtonsGroup, { width: '100%', marginBottom: 10, gap: 8 }]}>
+                        <TouchableOpacity
+                          style={[styles.previewZoomButtonInline, { flex: 1, justifyContent: 'center', alignItems: 'center' }]}
+                          onPress={() => imagePreviewModalRef.current?.open(imageUri, { autoFitWidth: isMobileDevice() })}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.previewZoomButtonText}>
+                            🔍 PHÓNG TO
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[
+                            styles.downloadButtonInline,
+                            isMobileDevice() ? styles.zaloActiveColor : styles.normalActiveColor,
+                            { flex: 1.5, justifyContent: 'center', alignItems: 'center' },
+                          ]}
+                          onPress={handleDownloadImage}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.downloadButtonInlineText}>
+                            {isMobileDevice() ? '💬 CHUYỂN TIẾP ZALO' : '💾 TẢI ẢNH VỀ MÁY'}
+                          </Text>
+                        </TouchableOpacity>
                       </View>
 
                       {imageUris.length > 1 && (

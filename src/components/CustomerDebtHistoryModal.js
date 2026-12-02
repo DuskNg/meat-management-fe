@@ -230,7 +230,7 @@ const computeMeatVolumeSummary = (filteredTrans, filteredPays) => {
       const returnItems = parseReturnItems(p.note, parseFloat(p.amount || 0));
       returnItems.forEach(ritem => {
         if (ritem.quantity && ritem.quantity > 0) {
-          const cleanReturnName = ritem.name.replace(/\[TRẢ HÀNG\]|\[TRẢ LẠI HÀNG\]|\[NHẬP HÀNG\]/gi, '').trim().toUpperCase();
+          const cleanReturnName = ritem.name.replace(/\[TRẢ HÀNG\]|\[TRẢ LẠI HÀNG\]|\[NHẬP HÀNG\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim().toUpperCase();
           for (const key of Object.keys(map)) {
             if (key.includes(cleanReturnName) || cleanReturnName.includes(key)) {
               map[key].quantity = Math.max(0, map[key].quantity - ritem.quantity);

@@ -43,15 +43,21 @@ export const getPaymentTargetMonth = (p) => {
 };
 
 /**
- * Kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" hay không
+ * Kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" / "Nhập hàng" hay không
  */
 export const isReturnPayment = (p) => {
   if (!p) return false;
-  const trimNote = (p.note || '').trim();
+  const trimNote = (p.note || '').trim().toLowerCase();
   return (
-    trimNote.includes('Trả lại hàng') ||
-    trimNote.includes('Trả hàng') ||
-    trimNote.includes('Trả lại')
+    trimNote.includes('[trả]') ||
+    trimNote.includes('[nhập]') ||
+    trimNote.includes('[trả lại hàng]') ||
+    trimNote.includes('[trả hàng nhanh]') ||
+    trimNote.includes('[trả hàng]') ||
+    trimNote.includes('[nhập hàng]') ||
+    trimNote.includes('trả lại hàng') ||
+    trimNote.includes('trả hàng') ||
+    trimNote.includes('trả lại')
   );
 };
 

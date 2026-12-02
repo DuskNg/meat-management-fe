@@ -435,16 +435,26 @@ const DebtModal = forwardRef(({ customerId, customerName: propCustomerName, onRe
       setLoading(true);
       isSubmittingRef.current = true;
       try {
+        const customQuickTitle = quickProductName.trim();
+        const isCustomQuickTitle =
+          customQuickTitle &&
+          customQuickTitle.toLowerCase().replace(/\s+/g, '') !== 'tiềnhàng';
+        const mergedQuickNote = isCustomQuickTitle
+          ? (note.trim() ? `${customQuickTitle} - ${note.trim()}` : customQuickTitle)
+          : (note.trim() || 'Ghi nợ nhanh');
+
         const response = await api.post('/transactions', {
           customerId,
           date: isoDate,
-          note: note.trim() || 'Ghi nợ nhanh',
+          note: mergedQuickNote,
           source: 'MANUAL_SINGLE',
+          isQuickDebt: true,
           profitPercent: quickProfitPercent ? parseFloat(quickProfitPercent) : undefined,
-          // Ghi nợ nhanh chỉ gửi 1 mặt hàng giả lập sản phẩm tên "Tiền hàng"
+          // Ghi nợ nhanh luôn gắn vào sản phẩm ảo "Tiền hàng", không tạo loại thịt mới từ tiêu đề mô tả
           items: [
             {
-              productName: quickProductName.trim() || 'Tiền hàng',
+              productName: 'Tiền hàng',
+              isQuickDebt: true,
               quantity: 1,
               price: qAmt,
             }

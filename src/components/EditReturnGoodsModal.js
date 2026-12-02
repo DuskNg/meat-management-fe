@@ -168,8 +168,8 @@ const EditReturnGoodsModal = forwardRef(({ onRefresh }, ref) => {
   const parseReturnNoteToCart = (noteStr, defaultAmount, availableProducts) => {
     if (!noteStr) return { items: [], extraNote: '', isQuick: true };
 
-    // Bỏ tiền tố [Trả lại hàng] hoặc [Trả hàng nhanh]
-    let cleanStr = noteStr.replace(/^\[(Trả lại hàng|Trả hàng nhanh)\]\s*/i, '').trim();
+    // Bỏ tiền tố [Trả lại hàng], [Trả hàng nhanh], [Trả hàng], [Nhập hàng], [TRẢ], [NHẬP]
+    let cleanStr = noteStr.replace(/^\[(Trả lại hàng|Trả hàng nhanh|Trả hàng|Nhập hàng|TRẢ|NHẬP)\]\s*/i, '').trim();
 
     // Kiểm tra ghi chú phụ (sau dấu gạch ngang cuối cùng)
     let extraNote = '';
@@ -198,6 +198,23 @@ const EditReturnGoodsModal = forwardRef(({ onRefresh }, ref) => {
       const amt = parseFloat(amtStr) || 0;
       if (prodName) {
         itemMatches.push({ qty, unit, prodName, amt });
+      }
+    }
+
+    if (itemMatches.length === 0) {
+      // Hỗ trợ phân tích định dạng gọn mới: "2.725kg Lá vai x 255, 0.86kg Sườn x 180"
+      const compactParts = itemsPart.split(/\s*,\s*/).map((s) => s.trim()).filter(Boolean);
+      for (const part of compactParts) {
+        const cm = part.match(/^([\d.,]+)\s*([a-zA-ZÀ-ỹ]*)\s+(.+?)\s*[xX*]\s*([\d.,]+)(?:k)?(?:\s*đ)?(?:\s*-\s*(.*))?$/i);
+        if (cm) {
+          const qty = parseFloat(cm[1].replace(',', '.')) || 1;
+          const unit = cm[2] || 'kg';
+          const prodName = cm[3].trim();
+          let price = parseFloat(cm[4].replace(/[,.]/g, '')) || 0;
+          if (price > 0 && price < 1000) price *= 1000;
+          if (cm[5] && !extraNote) extraNote = cm[5].trim();
+          itemMatches.push({ qty, unit, prodName, amt: Math.round(qty * price) });
+        }
       }
     }
 

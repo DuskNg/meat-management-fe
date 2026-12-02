@@ -226,22 +226,27 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
   };
 
   const formatPaymentNote = (note, paidAt) => {
-    if (!note) return 'Thu tiền nợ';
+    if (!note) return '[THANH TOÁN] Thu tiền nợ';
     const cleanNote = cleanDisplayNote(note);
-    if (!cleanNote) return 'Thu tiền nợ';
+    if (!cleanNote) return '[THANH TOÁN] Thu tiền nợ';
     const trimNote = cleanNote.trim();
     if (
       trimNote.startsWith('[NHẬP]') ||
       trimNote.startsWith('[TRẢ]') ||
       trimNote.startsWith('[Trả lại hàng]') ||
       trimNote.startsWith('[Trả hàng nhanh]') ||
+      trimNote.startsWith('[Trả hàng]') ||
+      trimNote.startsWith('[Nhập hàng]') ||
       trimNote === 'Trả hàng' ||
       trimNote === 'Trả lại hàng'
     ) {
       return formatReturnOrImportDisplayNote(trimNote);
     }
-    // Bỏ phần ghi chú phụ trong ngoặc đối với các khoản thanh toán tiền mặt
-    return trimNote.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+    // Bỏ phần ghi chú phụ trong ngoặc đối với các khoản thanh toán tiền mặt và gắn nhãn [THANH TOÁN] rõ ràng
+    const cleanedCash = trimNote.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleanedCash) return '[THANH TOÁN] Thu tiền nợ';
+    if (cleanedCash.toUpperCase().startsWith('[THANH TOÁN]')) return cleanedCash;
+    return `[THANH TOÁN] ${cleanedCash}`;
   };
 
   // Helper xác định tháng mục tiêu của khoản thanh toán dựa trên ghi chú
@@ -262,19 +267,23 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
     return `${mm}/${yyyy}`;
   };
 
-  // Helper kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" hay không
+  // Helper kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" / "Nhập hàng" hay không
   const isReturnPayment = (item) => {
     if (!item) return false;
     const isDebt = item.type === 'debt';
     if (isDebt) return false;
-    const note = item.note || item.rawObj?.note || '';
-    const details = item.details || item.rawObj?.details || '';
-    return (
-      note.includes('Trả hàng') ||
-      note.includes('Trả lại') ||
-      details.includes('Trả hàng') ||
-      details.includes('Trả lại')
-    );
+    const note = (item.note || item.rawObj?.note || '').toLowerCase();
+    const details = (item.details || item.rawObj?.details || '').toLowerCase();
+    const hasReturnTag = (str) =>
+      str.includes('[trả]') ||
+      str.includes('[nhập]') ||
+      str.includes('[trả lại hàng]') ||
+      str.includes('[trả hàng nhanh]') ||
+      str.includes('[trả hàng]') ||
+      str.includes('[nhập hàng]') ||
+      str.includes('trả hàng') ||
+      str.includes('trả lại');
+    return hasReturnTag(note) || hasReturnTag(details);
   };
 
   // Helper phân loại 4 trạng thái giao dịch: 'edited' (Đã sửa) | 'return' (Trả hàng) | 'payment' (Thu nợ) | 'debt' (Đơn nợ mới)
@@ -2732,8 +2741,9 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
                       )
                     );
 
+                    const isReturnItem = isReturnPayment(item);
                     let displayDetails = item.details ? cleanDisplayNote(item.details) : '';
-                    if (isReturnGoods && displayDetails) {
+                    if (isReturnItem && displayDetails) {
                       displayDetails = formatReturnOrImportDisplayNote(displayDetails);
                     }
 
@@ -2909,7 +2919,7 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
                       {displayDetails ? (
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={[styles.itemDetails, { flex: 1 }]} numberOfLines={2}>
-                    {isDebt ? `🥩 ${displayDetails}` : isReturnGoods ? `↩️ ${displayDetails}` : `💵 ${displayDetails}`}
+                    {isDebt ? `🥩 ${displayDetails}` : isReturnItem ? `↩️ ${displayDetails}` : `💵 ${displayDetails}`}
                   </Text>
                 </View>
               ) : null}

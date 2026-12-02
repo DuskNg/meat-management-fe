@@ -3,8 +3,10 @@ import React, { useState, forwardRef, useImperativeHandle, useEffect, useRef, us
 import {
   StyleSheet,
   Text,
+  TextInput,
   View,
   FlatList,
+  ScrollView,
   ActivityIndicator,
   TouchableOpacity,
 } from 'react-native';
@@ -75,6 +77,7 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
   const [toDate, setToDate] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL'); // 'ALL' | 'DEBT' | 'PAYMENT'
+  const [amountSearch, setAmountSearch] = useState(''); // Tìm nhanh giao dịch theo số tiền
   const [exporting, setExporting] = useState(false);
   const [selectContainerZIndex, setSelectContainerZIndex] = useState(10);
   const activeSupplierIdRef = useRef(null);
@@ -104,6 +107,7 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
       setError('');
       setSelectedFilter('ALL');
       setTypeFilter('ALL');
+      setAmountSearch('');
       setFromDate('');
       setToDate('');
       setVisible(true);
@@ -270,6 +274,46 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
     setSelectedFilter('ALL');
   };
 
+  // Chọn nhanh khoảng thời gian (Hôm nay, 7 ngày, Tháng này, Tháng trước, Đầu/Cuối tháng)
+  const handleQuickRangePreset = (presetKey) => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    if (presetKey === 'TODAY') {
+      const today = getTodayStr();
+      setFromDate(today);
+      setToDate(today);
+      setSelectedFilter('TODAY');
+    } else if (presetKey === '7_DAYS') {
+      setFromDate(getDaysAgoStr(6));
+      setToDate(getTodayStr());
+      setSelectedFilter('7_DAYS');
+    } else if (presetKey === 'THIS_MONTH') {
+      const mStr = `${padZero(m)}/${y}`;
+      const { from, to } = getMonthRange(mStr);
+      setFromDate(from);
+      setToDate(to);
+      setSelectedFilter(mStr);
+    } else if (presetKey === 'LAST_MONTH') {
+      const prevM = m === 1 ? 12 : m - 1;
+      const prevY = m === 1 ? y - 1 : y;
+      const mStr = `${padZero(prevM)}/${prevY}`;
+      const { from, to } = getMonthRange(mStr);
+      setFromDate(from);
+      setToDate(to);
+      setSelectedFilter(mStr);
+    } else if (presetKey === 'FIRST_HALF') {
+      setFromDate(`01/${padZero(m)}/${y}`);
+      setToDate(`15/${padZero(m)}/${y}`);
+      setSelectedFilter('CUSTOM');
+    } else if (presetKey === 'SECOND_HALF') {
+      const lastDay = getDaysInMonth(y, m);
+      setFromDate(`16/${padZero(m)}/${y}`);
+      setToDate(`${padZero(lastDay)}/${padZero(m)}/${y}`);
+      setSelectedFilter('CUSTOM');
+    }
+  };
+
   // Lọc danh sách giao dịch theo khoảng ngày hoặc tháng đã chọn
   const dateFilteredHistory = useMemo(() => {
     const parsedFrom = parseDDMMYYYYToDate(fromDate, false);
@@ -325,16 +369,41 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
     };
   }, [dateFilteredHistory]);
 
-  // Áp dụng bộ lọc loại giao dịch (Tất cả / Tiền nhập hàng / Tiền thanh toán)
+  // Áp dụng bộ lọc loại giao dịch (Tất cả / Tiền nhập hàng / Tiền thanh toán) + Tìm theo số tiền
   const filteredHistory = useMemo(() => {
+    let list = dateFilteredHistory;
     if (typeFilter === 'DEBT') {
-      return dateFilteredHistory.filter((it) => it.type === 'DEBT');
+      list = list.filter((it) => it.type === 'DEBT');
+    } else if (typeFilter === 'PAYMENT') {
+      list = list.filter((it) => it.type !== 'DEBT');
     }
-    if (typeFilter === 'PAYMENT') {
-      return dateFilteredHistory.filter((it) => it.type !== 'DEBT');
+
+    const rawQ = (amountSearch || '').trim().toLowerCase();
+    if (!rawQ) return list;
+
+    // Hỗ trợ nhập viết tắt kiểu "5tr", "5.5tr", "500k" hoặc dãy chữ số "5000000", "5.000.000"
+    let targetExactNum = null;
+    const trMatch = rawQ.match(/^(\d+(?:[.,]\d+)?)\s*tr$/i);
+    const kMatch = rawQ.match(/^(\d+(?:[.,]\d+)?)\s*k$/i);
+    if (trMatch) {
+      targetExactNum = Math.round(parseFloat(trMatch[1].replace(',', '.')) * 1000000);
+    } else if (kMatch) {
+      targetExactNum = Math.round(parseFloat(kMatch[1].replace(',', '.')) * 1000);
     }
-    return dateFilteredHistory;
-  }, [dateFilteredHistory, typeFilter]);
+    const digitsOnly = rawQ.replace(/[^0-9]/g, '');
+
+    return list.filter((it) => {
+      const amtNum = Math.round(Math.abs(parseFloat(it.amount || 0)));
+      const amtStr = String(amtNum);
+      if (targetExactNum !== null) {
+        return amtNum === targetExactNum || amtStr.includes(String(targetExactNum));
+      }
+      if (digitsOnly) {
+        return amtStr.includes(digitsOnly);
+      }
+      return (it.note || '').toLowerCase().includes(rawQ);
+    });
+  }, [dateFilteredHistory, typeFilter, amountSearch]);
 
   // Tính toán danh sách các ngày trong tháng không có tiền hàng nhập (DEBT) tính từ ngày tạo khách/NCC đến ngày hiện tại
   const { targetMonthKey, missingDays, maxEvaluatedDay, minEvaluatedDay, isCreatedAfter } = useMemo(() => {
@@ -856,6 +925,42 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
             </TouchableOpacity>
           </View>
 
+          {/* Dải nút chọn nhanh khoảng thời gian (cuộn ngang 1 dòng gọn) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.quickRangeScroll}
+            contentContainerStyle={styles.quickRangeContent}
+          >
+            {[
+              { key: 'TODAY', label: 'Hôm nay' },
+              { key: '7_DAYS', label: '7 ngày qua' },
+              { key: 'THIS_MONTH', label: 'Tháng này' },
+              { key: 'LAST_MONTH', label: 'Tháng trước' },
+              { key: 'FIRST_HALF', label: '1 - 15' },
+              { key: 'SECOND_HALF', label: '16 - hết tháng' },
+            ].map((chip) => (
+              <TouchableOpacity
+                key={chip.key}
+                style={[
+                  styles.quickRangeChip,
+                  selectedFilter === chip.key && styles.quickRangeChipActive,
+                ]}
+                onPress={() => handleQuickRangePreset(chip.key)}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.quickRangeChipText,
+                    selectedFilter === chip.key && styles.quickRangeChipTextActive,
+                  ]}
+                >
+                  {chip.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
           {/* Thanh chọn khoảng ngày từ ngày ➔ đến ngày */}
           <View style={styles.dateRangeBar}>
             <View style={styles.dateCol}>
@@ -899,6 +1004,31 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
                 <Text style={styles.clearDateFilterBtnText}>✕ Xóa</Text>
               </TouchableOpacity>
             ) : null}
+          </View>
+
+          {/* Thanh tìm kiếm nhanh theo số tiền giao dịch */}
+          <View style={styles.amountSearchBar}>
+            <Text style={styles.amountSearchIcon}>🔍</Text>
+            <TextInput
+              style={styles.amountSearchInput}
+              value={amountSearch}
+              onChangeText={setAmountSearch}
+              placeholder="Tìm số tiền (VD: 5000000, 5.000.000, 5tr, 500k)..."
+              placeholderTextColor="#94A3B8"
+              keyboardType="default"
+            />
+            {amountSearch.trim().length > 0 && (
+              <View style={styles.amountSearchRight}>
+                <Text style={styles.amountSearchCount}>{filteredHistory.length} GD</Text>
+                <TouchableOpacity
+                  style={styles.amountSearchClearBtn}
+                  onPress={() => setAmountSearch('')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.amountSearchClearText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {/* Thanh thống kê nhanh theo tháng đang lọc (bấm vào từng thẻ để lọc nhanh) */}
@@ -1685,5 +1815,84 @@ const styles = StyleSheet.create({
     color: '#15803D',
     fontWeight: '500',
     marginTop: 2,
+  },
+  quickRangeScroll: {
+    flexGrow: 0,
+    marginBottom: 6,
+  },
+  quickRangeContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 2,
+  },
+  quickRangeChip: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  quickRangeChipActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
+  quickRangeChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  quickRangeChipTextActive: {
+    color: '#1D4ED8',
+    fontWeight: '700',
+  },
+  amountSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    height: 36,
+    marginBottom: 8,
+    gap: 6,
+  },
+  amountSearchIcon: {
+    fontSize: 13,
+  },
+  amountSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  amountSearchRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  amountSearchCount: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0369A1',
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  amountSearchClearBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  amountSearchClearText: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: '#475569',
   },
 });

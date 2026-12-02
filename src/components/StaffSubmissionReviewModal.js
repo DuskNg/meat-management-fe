@@ -3941,7 +3941,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
           const isReturn = (
             (initialTargetType === 'customer' && hasImportKeyword) ||
             (!isImport && Boolean(
-              sub.note && (sub.note.includes('[Trả lại hàng]') || sub.note.includes('[Trả hàng]') || sub.note.includes('Trả lại') || sub.note.includes('Trả hàng') || /trả|tra/i.test(sub.note))
+              sub.note && (sub.note.includes('[Trả lại hàng]') || sub.note.includes('[Trả hàng]') || sub.note.includes('[TRẢ]') || sub.note.includes('[NHẬP]') || sub.note.includes('Trả lại') || sub.note.includes('Trả hàng') || /trả|tra/i.test(sub.note))
             ))
           );
           const cardNote = (initialTargetType === 'supplier' || (isImport && !isReturn))
@@ -4283,7 +4283,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
         const isReturn = (
           (initialTargetType === 'customer' && hasImportKeyword) ||
           (!isImport && Boolean(
-            (sub.note && (sub.note.includes('[Trả lại hàng]') || sub.note.includes('[Trả hàng]') || returnRegex.test(sub.note))) ||
+            (sub.note && (sub.note.includes('[Trả lại hàng]') || sub.note.includes('[Trả hàng]') || sub.note.includes('[TRẢ]') || sub.note.includes('[NHẬP]') || returnRegex.test(sub.note))) ||
             (sub.rawAiResponse && (sub.rawAiResponse.includes('"is_return": true') || sub.rawAiResponse.includes('"is_return":true') || returnRegex.test(sub.rawAiResponse))) ||
             (sub.detectedCustomerName && returnRegex.test(sub.detectedCustomerName)) ||
             rawItems.some((it) => returnRegex.test(it.rawName || '')) ||
@@ -4880,7 +4880,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
         const tag = '[Trả lại hàng]';
         if (card.orderMode === 'quick') {
           let cleanNote = finalNote
-            .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]/gi, '')
+            .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '')
             .replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng)\s*[:-]?\s*/gi, '')
             .replace(/[-–—:\s]+$/g, '')
             .trim();
@@ -4891,7 +4891,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
         } else {
           const itemsDesc = buildReturnNoteFromItems(payloadItems);
           let cleanNote = finalNote
-            .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]/gi, '')
+            .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '')
             .replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng)\s*[:-]?\s*/gi, '')
             .trim();
           if (cleanNote.includes('(') && cleanNote.includes(')')) {
@@ -5315,7 +5315,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
               const tag = '[Trả lại hàng]';
               if (card.orderMode === 'quick') {
                 let cleanNote = finalNote
-                  .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]/gi, '')
+                  .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '')
                   .replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng)\s*[:-]?\s*/gi, '')
                   .replace(/[-–—:\s]+$/g, '')
                   .trim();
@@ -5326,7 +5326,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
               } else {
                 const itemsDesc = buildReturnNoteFromItems(payloadItems);
                 let cleanNote = finalNote
-                  .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]/gi, '')
+                  .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '')
                   .replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng)\s*[:-]?\s*/gi, '')
                   .trim();
                 if (cleanNote.includes('(') && cleanNote.includes(')')) {

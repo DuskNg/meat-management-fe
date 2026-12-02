@@ -130,8 +130,19 @@ const getFileCategory = (file) => {
   return { isVideo, isImage };
 };
 
-// Helper nén ảnh siêu tốc bằng HTML5 Canvas (tối ưu giải mã thu nhỏ trực tiếp trên Mobile để không tràn RAM)
-const compressImageClient = async (file, maxWidth = 1200, quality = 0.65) => {
+// Helper chuyển Blob/File sang DataURL Base64 (chỉ dùng cho nhánh fallback khi không thể PUT trực tiếp lên R2)
+const blobToDataUrl = (blob) => {
+  return new Promise((resolve) => {
+    if (!blob) return resolve(null);
+    const reader = new FileReader();
+    reader.onload = (ev) => resolve(ev.target?.result || null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+};
+
+// Helper nén ảnh siêu tốc bằng HTML5 Canvas, trả về trực tiếp Blob nhị phân JPEG (không tốn CPU/RAM mã hóa Base64)
+const compressImageToBlobClient = async (file, maxWidth = 1200, quality = 0.65) => {
   if (!file) return null;
   const { isImage } = getFileCategory(file);
   if (!isImage) return null;
@@ -140,31 +151,29 @@ const compressImageClient = async (file, maxWidth = 1200, quality = 0.65) => {
   const CROP_RATIO = 0.05;
   const decodeTargetWidth = Math.round(maxWidth / (1 - CROP_RATIO * 2));
 
-  // Helper xuất Canvas sang DataURL không chặn luồng giao diện chính trên điện thoại (ưu tiên toBlob bất đồng bộ)
-  const canvasToJpegDataUrl = (canvas) => {
+  // Helper xuất Canvas sang Blob nhị phân JPEG bất đồng bộ không chặn luồng giao diện chính trên điện thoại
+  const canvasToJpegBlob = (canvas) => {
     return new Promise((resolve) => {
       if (typeof canvas.toBlob === 'function') {
         canvas.toBlob(
           (blob) => {
-            if (!blob) {
-              try {
-                resolve(canvas.toDataURL('image/jpeg', quality));
-              } catch {
-                resolve(null);
-              }
+            if (blob) {
+              resolve(blob);
               return;
             }
-            const reader = new FileReader();
-            reader.onload = (ev) => resolve(ev.target?.result || null);
-            reader.onerror = () => resolve(null);
-            reader.readAsDataURL(blob);
+            resolve(null);
           },
           'image/jpeg',
           quality
         );
       } else {
         try {
-          resolve(canvas.toDataURL('image/jpeg', quality));
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const commaIdx = dataUrl.indexOf(',');
+          const binStr = atob(dataUrl.substring(commaIdx + 1));
+          const bytes = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+          resolve(new Blob([bytes], { type: 'image/jpeg' }));
         } catch {
           resolve(null);
         }
@@ -209,12 +218,12 @@ const compressImageClient = async (file, maxWidth = 1200, quality = 0.65) => {
           ctx.imageSmoothingQuality = 'medium'; // Cân bằng tốc độ phần cứng trên Mobile và độ nét chữ ký
           ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
           if (typeof bitmap.close === 'function') bitmap.close();
-          const compressedDataUrl = await canvasToJpegDataUrl(canvas);
+          const compressedBlob = await canvasToJpegBlob(canvas);
           // Giải phóng ngay bộ nhớ đồ họa Canvas trên iOS
           canvas.width = 1;
           canvas.height = 1;
           ctx.clearRect(0, 0, 1, 1);
-          return compressedDataUrl;
+          return compressedBlob;
         }
         if (typeof bitmap.close === 'function') bitmap.close();
       } catch (bitmapErr) {
@@ -225,22 +234,15 @@ const compressImageClient = async (file, maxWidth = 1200, quality = 0.65) => {
     // 2. Fallback sử dụng URL.createObjectURL
     return await new Promise((resolve) => {
       if (typeof URL === 'undefined' || !URL.createObjectURL) {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = (event) => resolve(event.target.result);
-        reader.onerror = () => resolve(null);
+        resolve(file);
         return;
       }
 
       let blobUrl = null;
       try {
         blobUrl = URL.createObjectURL(file);
-      } catch (err) {
-        // Nếu không thể tạo blobUrl, fallback qua FileReader
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = (event) => resolve(event.target.result);
-        reader.onerror = () => resolve(null);
+      } catch {
+        resolve(file);
         return;
       }
 
@@ -270,35 +272,32 @@ const compressImageClient = async (file, maxWidth = 1200, quality = 0.65) => {
           if (ctx) {
             ctx.imageSmoothingQuality = 'medium';
             ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
-            const compressedDataUrl = await canvasToJpegDataUrl(canvas);
+            const compressedBlob = await canvasToJpegBlob(canvas);
             // Dọn sạch VRAM Canvas & thu hồi Blob URL
             canvas.width = 1;
             canvas.height = 1;
             ctx.clearRect(0, 0, 1, 1);
             URL.revokeObjectURL(blobUrl);
-            resolve(compressedDataUrl);
+            resolve(compressedBlob);
           } else {
             URL.revokeObjectURL(blobUrl);
-            resolve(null);
+            resolve(file);
           }
         } catch {
           URL.revokeObjectURL(blobUrl);
-          resolve(null);
+          resolve(file);
         }
       };
       img.onerror = () => {
         URL.revokeObjectURL(blobUrl);
-        // Nếu img.onerror (ví dụ HEIC thô không render được trên browser này), fallback đọc trực tiếp qua FileReader
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = (event) => resolve(event.target.result);
-        reader.onerror = () => resolve(null);
+        // Nếu img.onerror (ví dụ HEIC thô không render được trên browser này), giữ nguyên file gốc
+        resolve(file);
       };
       img.src = blobUrl;
     });
   } catch (err) {
     console.error('Lỗi khi nén ảnh:', err);
-    return null;
+    return file;
   }
 };
 
@@ -789,20 +788,72 @@ export default function StaffSubmitScreen() {
     }
   };
 
-  // Giới hạn số luồng upload song song (2 luồng trên Mobile để không nghẽn mạng 4G/RAM iOS, 3 luồng trên PC Web)
+  // Giới hạn số luồng upload song song (tải thẳng nhị phân lên Cloudflare R2 nên có thể tăng tốc lên 3 luồng Mobile / 5 luồng PC mà không tốn RAM Render)
   const isMobileWeb = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-  const MAX_CONCURRENT = isMobileWeb ? 2 : 3;
-  // Gom tối đa 3 ảnh vào 1 request để giảm độ trễ mạng 4G trên Mobile (Video vẫn gửi lẻ 1 tệp/request)
-  const IMAGE_BATCH_SIZE = 3;
+  const MAX_CONCURRENT = isMobileWeb ? 3 : 5;
+  // Gom tối đa 5 ảnh vào 1 lượt cấp Presigned URL & xác nhận lưu DB (Video vẫn chạy riêng 1 tệp/lượt)
+  const IMAGE_BATCH_SIZE = 5;
 
-  // Xử lý tải lên một nhóm tệp (1 video hoặc tối đa 3 ảnh/request) để tăng tốc rõ rệt trên Mobile
+  // Helper gửi PUT nhị phân trực tiếp lên Cloudflare R2 với cơ chế tự động thử lại 3 lần
+  const putBinaryToR2 = async (uploadUrl, binaryBlob, contentType) => {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const putRes = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': contentType || 'application/octet-stream',
+          },
+          body: binaryBlob,
+        });
+        if (putRes.ok) {
+          return true;
+        }
+        throw new Error(`R2 HTTP ${putRes.status}`);
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 1200 * attempt));
+        }
+      }
+    }
+    throw lastErr || new Error('Không thể tải tệp trực tiếp lên đám mây.');
+  };
+
+  // Helper gọi POST /public/submit có retry (chỉ nhận JSON siêu nhẹ < 1KB khi đã tải R2, hoặc Base64 ở nhánh fallback)
+  const postSubmitWithRetry = async (payload) => {
+    let res = null;
+    let lastUploadErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        res = await api.post(`/staff-submissions/public/submit/${token}`, payload);
+        if (res?.data?.success) break;
+      } catch (postErr) {
+        lastUploadErr = postErr;
+        const status = postErr.response?.status;
+        // Nếu lỗi 400/403/404 (sai PIN, link khóa...) thì không retry
+        if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          throw postErr;
+        }
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 2000 * attempt));
+        }
+      }
+    }
+    if (!res && lastUploadErr) {
+      throw lastUploadErr;
+    }
+    return res;
+  };
+
+  // Xử lý tải lên một nhóm tệp (1 video hoặc tối đa 5 ảnh/lượt) qua luồng Presigned URL trực tiếp Cloudflare R2
   const uploadBatchItems = async (batchItems) => {
     const batchIds = batchItems.map((it) => it.id);
     const preparedSuccess = [];
     const preparedFailed = [];
 
     try {
-      // 1. Nén / đọc dữ liệu song song các tệp trong cùng batch
+      // 1. Nén ảnh sang Blob nhị phân JPEG (hoặc giữ nguyên File nhị phân đối với Video)
       // Trên Mobile Web giảm maxWidth xuống 1024px (nhẹ hơn ~30%, nén nhanh hơn trên iOS/Android mà AI vẫn đọc chữ rõ nét)
       const targetMaxWidth = isMobileWeb ? 1024 : 1200;
 
@@ -814,49 +865,34 @@ export default function StaffSubmitScreen() {
             const isActuallyVideo = checkCategory.isVideo || item.fileType === 'VIDEO';
             const actualFileType = isActuallyVideo ? 'VIDEO' : 'IMAGE';
 
-            let fileData = null;
+            let binaryBlob = null;
+            let contentType = actualFileType === 'VIDEO' ? 'video/mp4' : 'image/jpeg';
+
             if (actualFileType === 'IMAGE') {
-              fileData = await compressImageClient(item.file, targetMaxWidth);
-              if (!fileData) {
-                fileData = await new Promise((resolve) => {
-                  const reader = new FileReader();
-                  reader.readAsDataURL(item.file);
-                  reader.onload = (ev) => resolve(ev.target.result);
-                  reader.onerror = () => resolve(null);
-                });
+              binaryBlob = await compressImageToBlobClient(item.file, targetMaxWidth);
+              if (!binaryBlob) {
+                binaryBlob = item.file;
               }
+              contentType = (binaryBlob && binaryBlob.type && binaryBlob.type.startsWith('image/'))
+                ? binaryBlob.type
+                : 'image/jpeg';
             } else {
-              // Đối với Video: Đọc trực tiếp nhị phân bằng FileReader, TUYỆT ĐỐI KHÔNG nén bằng Canvas ảnh
-              fileData = await new Promise((resolve) => {
-                const reader = new FileReader();
-                reader.readAsDataURL(item.file);
-                reader.onload = (ev) => resolve(ev.target.result);
-                reader.onerror = () => resolve(null);
-              });
+              // Đối với Video: Giữ nguyên tệp nhị phân gốc, TUYỆT ĐỐI KHÔNG nén bằng Canvas và KHÔNG đổi sang Base64
+              binaryBlob = item.file;
+              const rawVidType = (item.file?.type || '').toLowerCase();
+              contentType = rawVidType.startsWith('video/') ? rawVidType : 'video/mp4';
             }
 
-            if (!fileData) {
+            if (!binaryBlob) {
               throw new Error('Không thể đọc dữ liệu tệp.');
-            }
-
-            // Chuẩn hóa MIME header cho Video nếu DataURL sinh ra bị thiếu hoặc sai (đặc biệt trên iOS Safari)
-            if (actualFileType === 'VIDEO' && typeof fileData === 'string' && fileData.startsWith('data:')) {
-              const commaIdx = fileData.indexOf(',');
-              if (commaIdx !== -1) {
-                const header = fileData.substring(0, commaIdx);
-                if (!header.includes('video')) {
-                  fileData = 'data:video/mp4;base64,' + fileData.substring(commaIdx + 1);
-                }
-              }
             }
 
             preparedSuccess.push({
               item,
-              filePayload: {
-                fileData,
-                fileType: actualFileType,
-                fileName: item.name || (actualFileType === 'VIDEO' ? 'video.mp4' : 'image.jpg'),
-              },
+              binaryBlob,
+              actualFileType,
+              contentType,
+              fileName: item.name || (actualFileType === 'VIDEO' ? 'video.mp4' : 'image.jpg'),
             });
           } catch (prepErr) {
             preparedFailed.push({
@@ -881,45 +917,129 @@ export default function StaffSubmitScreen() {
         return;
       }
 
-      // 2. Gửi API lên máy chủ trong 1 request cho cả nhóm tệp hợp lệ
       const [d, m, y] = selectedDate.split('/');
       const isoDate = `${y}-${m}-${d}`;
 
-      const payload = {
-        senderName: 'Nhân viên',
-        note: '',
-        date: isoDate,
-        files: preparedSuccess.map((p) => p.filePayload),
-      };
+      // 2. Xin cấp Presigned URL siêu nhẹ từ Backend để tải nhị phân thẳng lên Cloudflare R2
+      let directUploadEnabled = false;
+      let presignMap = new Map();
+      try {
+        const presignRes = await api.post(`/staff-submissions/public/presign/${token}`, {
+          files: preparedSuccess.map((p) => ({
+            clientId: p.item.id,
+            fileType: p.actualFileType,
+            contentType: p.contentType,
+            fileName: p.fileName,
+          })),
+        });
+        if (presignRes?.data?.success && presignRes?.data?.directUploadEnabled && Array.isArray(presignRes.data.data)) {
+          directUploadEnabled = true;
+          presignRes.data.data.forEach((signed) => {
+            if (signed?.clientId && signed?.uploadUrl && signed?.publicUrl) {
+              presignMap.set(signed.clientId, signed);
+            }
+          });
+        }
+      } catch (presignErr) {
+        // Nếu lỗi 400/403/404 (link bị khóa/sai token) thì dừng ngay; lỗi khác sẽ tự fallback an toàn
+        const status = presignErr.response?.status;
+        if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          throw presignErr;
+        }
+        console.warn('[DIRECT_R2_PRESIGN_WARN] Không xin được Presigned URL, chuyển nhánh fallback:', presignErr.message);
+      }
 
-      // Tự động thử lại tối đa 3 lần nếu mạng 4G/WiFi chập chờn hoặc máy chủ đang bận
-      let res = null;
-      let lastUploadErr = null;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          res = await api.post(`/staff-submissions/public/submit/${token}`, payload);
-          if (res?.data?.success) break;
-        } catch (postErr) {
-          lastUploadErr = postErr;
-          const status = postErr.response?.status;
-          // Nếu lỗi 400/403/404 (sai PIN, link khóa...) thì không retry
-          if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
-            throw postErr;
-          }
-          if (attempt < 3) {
-            await new Promise((r) => setTimeout(r, 2000 * attempt));
-          }
+      const directUploadedList = [];
+      const fallbackNeededList = [];
+
+      // 3. Tải thẳng nhị phân song song lên Cloudflare R2 (0% RAM và 0% băng thông trên Render)
+      if (directUploadEnabled && presignMap.size > 0) {
+        await Promise.all(
+          preparedSuccess.map(async (p) => {
+            const signed = presignMap.get(p.item.id);
+            if (!signed) {
+              fallbackNeededList.push(p);
+              return;
+            }
+            try {
+              await putBinaryToR2(signed.uploadUrl, p.binaryBlob, signed.contentType || p.contentType);
+              directUploadedList.push({
+                ...p,
+                publicUrl: signed.publicUrl,
+              });
+            } catch (r2Err) {
+              console.warn('[DIRECT_R2_PUT_WARN] PUT trực tiếp R2 thất bại, tự động chuyển nhánh fallback:', r2Err.message);
+              fallbackNeededList.push(p);
+            }
+          })
+        );
+      } else {
+        fallbackNeededList.push(...preparedSuccess);
+      }
+
+      const savedSubmissions = [];
+      const succeededItemList = [];
+
+      // 4A. Xác nhận lưu DB cho tất cả tệp đã lên thẳng Cloudflare R2 (chỉ gửi JSON URL < 1KB -> phản hồi tức thì)
+      if (directUploadedList.length > 0) {
+        const commitPayload = {
+          senderName: 'Nhân viên',
+          note: '',
+          date: isoDate,
+          files: directUploadedList.map((p) => ({
+            fileUrl: p.publicUrl,
+            fileType: p.actualFileType,
+            fileName: p.fileName,
+          })),
+        };
+        const commitRes = await postSubmitWithRetry(commitPayload);
+        if (commitRes?.data?.success && Array.isArray(commitRes.data.data)) {
+          savedSubmissions.push(...commitRes.data.data);
+          succeededItemList.push(...directUploadedList);
+        } else {
+          throw new Error(commitRes?.data?.message || 'Không thể lưu hóa đơn.');
         }
       }
-      if (!res && lastUploadErr) {
-        throw lastUploadErr;
+
+      // 4B. Nhánh Fallback an toàn (chỉ chạy khi chưa cấu hình R2 hoặc R2 CORS bị chặn): gửi từng tệp một để bảo vệ RAM Render
+      for (const p of fallbackNeededList) {
+        let dataUrl = await blobToDataUrl(p.binaryBlob);
+        if (!dataUrl) {
+          throw new Error('Không thể đọc dữ liệu tệp.');
+        }
+        // Chuẩn hóa MIME header cho Video nếu DataURL sinh ra bị thiếu hoặc sai (đặc biệt trên iOS Safari)
+        if (p.actualFileType === 'VIDEO' && typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
+          const commaIdx = dataUrl.indexOf(',');
+          if (commaIdx !== -1) {
+            const header = dataUrl.substring(0, commaIdx);
+            if (!header.includes('video')) {
+              dataUrl = 'data:video/mp4;base64,' + dataUrl.substring(commaIdx + 1);
+            }
+          }
+        }
+        const fbRes = await postSubmitWithRetry({
+          senderName: 'Nhân viên',
+          note: '',
+          date: isoDate,
+          files: [
+            {
+              fileData: dataUrl,
+              fileType: p.actualFileType,
+              fileName: p.fileName,
+            },
+          ],
+        });
+        if (fbRes?.data?.success && Array.isArray(fbRes.data.data)) {
+          savedSubmissions.push(...fbRes.data.data);
+          succeededItemList.push(p);
+        } else {
+          throw new Error(fbRes?.data?.message || 'Không thể lưu hóa đơn.');
+        }
       }
 
-      if (res.data?.success && res.data?.data?.length > 0) {
-        const savedSubmissions = res.data.data;
-
+      if (savedSubmissions.length > 0) {
         // Thu hồi URL Blob của tất cả tệp trong batch để giải phóng RAM
-        preparedSuccess.forEach(({ item }) => {
+        succeededItemList.forEach(({ item }) => {
           if (item.blobUrl) {
             try {
               URL.revokeObjectURL(item.blobUrl);
@@ -931,7 +1051,7 @@ export default function StaffSubmitScreen() {
         setHistorySubmissions((prev) => [...[...savedSubmissions].reverse(), ...prev]);
 
         // Xóa khỏi hàng đợi đang tải + kiểm tra hoàn thành toàn bộ
-        const doneIdSet = new Set(preparedSuccess.map((p) => p.item.id));
+        const doneIdSet = new Set(succeededItemList.map((p) => p.item.id));
         setUploadQueue((prev) => {
           const updated = prev.filter((it) => !doneIdSet.has(it.id));
           // Kiểm tra nếu không còn file nào đang chờ/đang gửi → toast tổng kết (bọc setTimeout để không setState trong render phase)
@@ -955,7 +1075,7 @@ export default function StaffSubmitScreen() {
           return updated;
         });
       } else {
-        throw new Error(res.data?.message || 'Không thể lưu hóa đơn.');
+        throw new Error('Không thể lưu hóa đơn.');
       }
     } catch (err) {
       console.error('Lỗi khi tải tệp lên:', err);

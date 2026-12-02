@@ -101,19 +101,23 @@ const formatQty = (num) => {
 };
 
 /**
- * Kiểm tra xem một bản ghi payment có phải là trả lại hàng hay không
+ * Kiểm tra xem một bản ghi payment có phải là trả lại hàng / nhập hàng hay không
  */
 const isReturnPaymentRecord = (item) => {
   if (!item) return false;
   if (item.type === 'debt') return false;
-  const note = item.note || item.rawObj?.note || '';
-  const details = item.details || item.rawObj?.details || '';
-  return (
-    note.includes('Trả hàng') ||
-    note.includes('Trả lại') ||
-    details.includes('Trả hàng') ||
-    details.includes('Trả lại')
-  );
+  const note = (item.note || item.rawObj?.note || '').toLowerCase();
+  const details = (item.details || item.rawObj?.details || '').toLowerCase();
+  const hasReturnTag = (str) =>
+    str.includes('[trả]') ||
+    str.includes('[nhập]') ||
+    str.includes('[trả lại hàng]') ||
+    str.includes('[trả hàng nhanh]') ||
+    str.includes('[trả hàng]') ||
+    str.includes('[nhập hàng]') ||
+    str.includes('trả hàng') ||
+    str.includes('trả lại');
+  return hasReturnTag(note) || hasReturnTag(details);
 };
 
 /**
@@ -266,7 +270,7 @@ export const buildChiTuyetDailyMessage = (dateKey, transList = [], payList = [],
     returnPays.forEach((p) => {
       const pAmt = Math.round(parseFloat(p.amount || 0));
       const pNote = (p.note || '').trim();
-      const cleanNote = pNote.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]/gi, '').trim();
+      const cleanNote = pNote.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim();
       const hasDetail = /[\d]+[.,]?[\d]*\s*(?:kg|kilo)?/i.test(cleanNote);
 
       if (!hasDetail) {
@@ -274,7 +278,7 @@ export const buildChiTuyetDailyMessage = (dateKey, transList = [], payList = [],
           if (other === p) return false;
           const otherAmt = Math.round(parseFloat(other.amount || 0));
           if (Math.abs(otherAmt - pAmt) > 100) return false;
-          const otherClean = (other.note || '').replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]/gi, '').trim();
+          const otherClean = (other.note || '').replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim();
           return /[\d]+[.,]?[\d]*\s*(?:kg|kilo)?/i.test(otherClean);
         });
 
@@ -298,7 +302,7 @@ export const buildChiTuyetDailyMessage = (dateKey, transList = [], payList = [],
     deduplicatedReturnPays.forEach((p) => {
       const amt = parseFloat(p.amount || 0);
       const note = p.note || '';
-      const clean = note.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]/gi, '').trim();
+      const clean = note.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim();
 
       // Tách theo các món nếu ghi chú có nhiều món phân tách bằng dấu phẩy
       const parts = clean ? clean.split(/,\s*(?=[a-zA-Z\d\u00C0-\u1EF9])/) : [];
