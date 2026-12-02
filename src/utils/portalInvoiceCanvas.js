@@ -61,8 +61,9 @@ const parseReturnItems = (note, defaultAmount) => {
   // Hàm phụ chuẩn hóa tên món và gắn tiền tố tương ứng NHẬP: hoặc TRẢ:
   const formatReturnItemName = (rawName, isPartImport) => {
     let clean = (rawName || '').trim();
-    // 1. Xóa số tiền nằm trong ngoặc đơn: ví dụ (1.288.000), (986.400 Đ)
+    // 1. Xóa số tiền nằm trong ngoặc đơn: ví dụ (1.288.000), (986.400 Đ) và phần "x đơn giá" (ví dụ: x 180, x 255)
     clean = clean.replace(/\(\s*[\d.,]+\s*[đ₫kKVND]?\s*\)/gi, ' ').trim();
+    clean = clean.replace(/\s*[xX×*]\s*[\d.,]+\s*(?:k|đ|₫|vnd)?\b/gi, ' ').trim();
     // 2. Xóa các tiền tố trả hàng / nhập hàng
     clean = clean.replace(/^(TRẢ HÀNG NHANH|TRẢ LẠI HÀNG|TRẢ HÀNG|TRẢ LẠI|TRẢ|NHẬP HÀNG|NHẬP THỊT|NHẬP)\s*[:-]?\s*/gi, ' ').trim();
     // 3. Xóa các hậu tố nhập hàng hoặc số lượng lặp lại ở đuôi: ví dụ "- - NHẬP HÀNG", "- NHẬP TÁI 240", "- 6.57KG GẦU BÒ"
