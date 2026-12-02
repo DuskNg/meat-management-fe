@@ -185,7 +185,7 @@ const isReturnPayment = (p) => {
 const parseReturnItems = (note, defaultAmount) => {
   if (!note) return [{ type: 'RETURN', name: 'TRẢ HÀNG', quantity: null, price: null, amount: defaultAmount }];
 
-  const isNoteLevelImport = /\b(nhập hàng|nhập thịt|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit)\b/i.test(note || '');
+  const isNoteLevelImport = /\[nhập\]|\b(nhập hàng|nhập thịt|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit)\b/i.test(note || '');
 
   // Loại bỏ các tag hệ thống và tiền tố
   let text = note
