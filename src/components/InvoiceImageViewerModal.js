@@ -1494,7 +1494,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                       >
                         <View style={styles.dayDataColName}>
                           <Text style={[styles.dayDataCellText, styles.dayDataMeatName, isReturn && styles.textRed]}>
-                            {isReturn ? `[TRẢ HÀNG] ${itemName}` : itemName}
+                            {itemName}
                           </Text>
                           {item.customerName && dayData.customerName !== item.customerName ? (
                             <Text style={styles.dayDataBranchNote}>🏢 {item.customerName}</Text>
