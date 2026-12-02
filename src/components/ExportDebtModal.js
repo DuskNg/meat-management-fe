@@ -21,10 +21,11 @@ import ImagePreviewModal from './ImagePreviewModal';
 import PopupModal from './PopupModal';
 import { showGlobalToast } from '../store/toastStore';
 import { isChiTuyetToanNgaCustomer, buildChiTuyetDailyMessage } from '../utils/debtMessageHelper';
-import { downloadOrShareImage, isMobileDevice } from '../utils/imageShareHelper';
+import { downloadOrShareImage, downloadOrShareMultipleImages, isMobileDevice } from '../utils/imageShareHelper';
 import { getLunarDateString } from '../utils/lunarCalendar';
 import { auditExportDebtData } from '../utils/debtExportAuditHelper';
 import { buildExportDayGroupsWithFIFO, allocateDebtFIFO } from '../utils/debtAllocationHelper';
+import { generatePortalStyleDebtImage } from '../utils/portalInvoiceCanvas';
 
 // Helper: lấy ngày hôm nay dạng DD/MM/YYYY
 const getTodayFormatted = () => {
@@ -426,10 +427,10 @@ const buildMonthlyMeatSummaryText = (summary, custName, rangeStr) => {
   return lines.join('\n');
 };
 
-// Helper format số lượng kg chuẩn Việt Nam (thay dấu chấm bằng dấu phẩy, ví dụ: 153,4)
+// Helper format số lượng kg chuẩn Việt Nam (giữ tối đa 3 chữ số thập phân để khớp phép nhân Thành tiền, thay dấu chấm bằng dấu phẩy)
 const formatVolumeQty = (qty) => {
   if (qty == null || isNaN(qty)) return '0';
-  const rounded = Math.round(qty * 100) / 100;
+  const rounded = Math.round(qty * 1000) / 1000;
   return rounded.toString().replace('.', ',');
 };
 
@@ -753,7 +754,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
 
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [imageUri, setImageUri] = useState(null);
+  const [imageUri, setImageUri] = useState(null); // Ảnh trang đầu (dùng cho kiểm tra có ảnh hay chưa)
+  const [imageUris, setImageUris] = useState([]); // Toàn bộ các trang ảnh công nợ (1 ảnh hoặc nhiều trang)
   const [transactions, setTransactions] = useState([]);
   const [payments, setPayments] = useState([]);
   const [error, setError] = useState('');
@@ -782,6 +784,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
       setTransactions([]);
       setPayments([]);
       setImageUri(null);
+      setImageUris([]);
       setVolumeImageUri(null);
       setError('');
       setIsCopied(false);
@@ -947,821 +950,60 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
     }
 
     if (!cust) return;
-    transList = applyCustomerRoundingToTransactions(transList, cust);
 
     const activeFrom = customFromDate !== undefined ? customFromDate : fromDate;
     const activeTo = customToDate !== undefined ? customToDate : toDate;
 
     setGenerating(true);
     setImageUri(null); // Reset ảnh cũ trong khi vẽ ảnh mới
+    setImageUris([]);
 
     try {
       const fromD = parseDDMMYYYY(activeFrom, false);
       const toD = parseDDMMYYYY(activeTo, true);
 
-      // Kiểm tra xem khoảng ngày có phải trọn vẹn 1 tháng hay không
-      const isFullMonth = fromD && toD &&
-        fromD.getDate() === 1 &&
-        fromD.getMonth() === toD.getMonth() &&
-        fromD.getFullYear() === toD.getFullYear() &&
-        toD.getDate() === new Date(toD.getFullYear(), toD.getMonth() + 1, 0).getDate();
-
-      const mm = fromD ? (fromD.getMonth() + 1) : (new Date().getMonth() + 1);
-      const yyyy = fromD ? fromD.getFullYear() : new Date().getFullYear();
-      const monthStr = `${mm.toString().padStart(2, '0')}/${yyyy}`;
-
-      // Lọc các giao dịch phát sinh trong khoảng ngày (phục vụ bảng tổng hợp sản lượng)
-      const filteredTrans = (transList || []).filter(t => {
+      // Giữ tính toán tổng hợp sản lượng thịt cho nút sao chép tóm tắt sản lượng
+      const roundedForSummary = applyCustomerRoundingToTransactions(transList, cust);
+      const filteredTrans = (roundedForSummary || []).filter((t) => {
         const d = new Date(t.date);
         if (isNaN(d.getTime())) return false;
-        if (fromD && toD) {
-          return d >= fromD && d <= toD;
-        }
+        if (fromD && toD) return d >= fromD && d <= toD;
         return true;
       });
-
-      // Lọc các khoản thanh toán / trả lại hàng phát sinh trong đúng khoảng ngày đang lọc
-      const filteredPays = (payList || []).filter(p => {
+      const filteredPays = (payList || []).filter((p) => {
         const d = new Date(p.paidAt || p.date || p.createdAt);
         if (isNaN(d.getTime())) return false;
-        if (fromD && toD) {
-          return d >= fromD && d <= toD;
-        }
+        if (fromD && toD) return d >= fromD && d <= toD;
         return true;
       });
-
-      // Tính toán tổng hợp sản lượng thịt theo khoảng ngày đang lọc (chỉ trừ hàng trả lại trong đúng kỳ lọc)
       const meatSummary = computeMeatVolumeSummary(filteredTrans, filteredPays);
       setMonthlyMeatSummary(meatSummary);
-      const hasMeatSummary = Boolean(meatSummary.items && meatSummary.items.length > 0);
-      setIsExportMonth(hasMeatSummary);
+      setIsExportMonth(Boolean(meatSummary.items && meatSummary.items.length > 0));
 
-      const daysInMonth = new Date(yyyy, mm, 0).getDate();
-
-      const currentDate = new Date();
-      const currentMonth = currentDate.getMonth() + 1;
-      const currentYear = currentDate.getFullYear();
-      const currentDay = currentDate.getDate();
-
-      const isCurrentMonth = (mm === currentMonth && yyyy === currentYear);
-      const maxDay = isCurrentMonth ? Math.min(daysInMonth, currentDay) : daysInMonth;
-
-      // Áp dụng thuật toán phân bổ FIFO chuẩn xác: tiền trả dồn cấn trừ nợ cũ trước, không trừ lẹm vào tháng hiện tại
-      const {
-        sortedDays,
-        totalMeatAmount,
-        totalReturnAmount,
-        totalPaymentAmount,
-        wholeMonthMeat,
-        wholeMonthReturn,
-        wholeMonthPayment,
-        wholeMonthDebt,
-        paymentSummaryText,
-        paymentBreakdown,
-      } = buildExportDayGroupsWithFIFO({
-        transList,
-        payList,
-        fromD,
-        toD,
-        monthStr,
-        getLunarDateString,
+      // Dùng chung 1 nguồn vẽ ảnh công nợ thông minh 1 cột chuẩn sắc nét của Portal
+      const { imageUrls, dataUrl } = generatePortalStyleDebtImage({
+        transactions: transList || [],
+        payments: payList || [],
+        customer: cust,
+        fromDateStr: activeFrom,
+        toDateStr: activeTo,
+        sortOrder: 'asc',
       });
 
-      // Tính danh sách các ngày không phát sinh công nợ trong khoảng ngày đã chọn
-      // KHÔNG liệt kê các ngày trong tương lai chưa tới
-      const deliveryDateKeys = new Set(
-        sortedDays.filter(d => (d.entries || []).some(e => e.type === 'DELIVERY')).map(d => d.dateKey)
-      );
-      const emptyDays = [];
-      const today = new Date();
-      today.setHours(23, 59, 59, 999);
-
-      if (fromD && toD) {
-        // Chỉ xét nếu khoảng ngày bắt đầu trước hoặc bằng ngày hôm nay
-        if (fromD <= today) {
-          const cur = new Date(fromD);
-          cur.setHours(0, 0, 0, 0);
-          // Giới hạn ngày tối đa là ngày hôm nay, không liệt kê ngày tương lai
-          const endLimit = toD < today ? new Date(toD) : today;
-          endLimit.setHours(23, 59, 59, 999);
-
-          while (cur <= endLimit) {
-            const dStr = cur.getDate().toString().padStart(2, '0');
-            const mStr = (cur.getMonth() + 1).toString().padStart(2, '0');
-            const yStr = cur.getFullYear();
-            const dateKey = `${dStr}/${mStr}/${yStr}`;
-            if (!deliveryDateKeys.has(dateKey)) {
-              emptyDays.push(`${dStr}/${mStr}`);
-            }
-            cur.setDate(cur.getDate() + 1);
-          }
-        }
-      } else {
-        // maxDay đã được chặn bởi currentDay nếu là tháng hiện tại
-        for (let day = 1; day <= maxDay; day++) {
-          const dStr = day.toString().padStart(2, '0');
-          const mStr = mm.toString().padStart(2, '0');
-          const dateKey = `${dStr}/${mStr}/${yyyy}`;
-          if (!deliveryDateKeys.has(dateKey)) {
-            emptyDays.push(`${dStr}/${mStr}`);
-          }
-        }
-      }
-
-      // Lưu state phục vụ Excel & thống kê
-      setRows(sortedDays);
-      setTotalDebtInMonth(totalMeatAmount);
-      setTotalPaymentInMonth(totalPaymentAmount);
-      setTotalReturnInMonth(totalReturnAmount);
-      setTotalWholeMonthDebt(wholeMonthDebt);
-
-      // Nếu không có bất kỳ giao dịch nào
-      if (sortedDays.length === 0) {
-        setGenerating(false);
+      if (!imageUrls || imageUrls.length === 0) {
+        setImageUris([]);
         setImageUri(null);
-        return;
-      }
-
-      const totalEntriesCount = sortedDays.reduce((sum, d) => sum + d.entries.length, 0);
-
-      // ─── THIẾT KẾ BẢNG VẼ CANVAS 2 CỘT CHUẨN ĐỒ HỌA CAO CẤP (PREMIUM INVOICE) ───
-      // Tăng lề 2 bên rìa trái và phải (từ 20 lên 36) để các bảng co vào trong, không bị sát mép ảnh
-      const startX = 36;
-      // Cột: [Ngày: 60px, Tên hàng: 200px, SL (KG): 65px, Đơn giá: 100px, Thành tiền: 135px]
-      const colWidths = [60, 200, 65, 100, 135]; // Tổng chiều rộng 1 panel: 560px
-      const panelWidth = colWidths.reduce((a, b) => a + b, 0); // 560px
-      const panelGap = 16;
-      // Chỉ khi có trên 10 phần tử công nợ (ngày phát sinh giao dịch) mới chia đôi cột bảng
-      // Nếu <= 10 phần tử công nợ: Giữ 1 CỘT DUY NHẤT để hóa đơn đứng dọc đẹp, chữ to rõ ràng
-      const isSplit = sortedDays.length > 10;
-      const canvasWidth = isSplit ? (startX * 2 + panelWidth * 2 + panelGap) : (startX * 2 + panelWidth);
-
-      // Chia danh sách ngày thành 2 cột bảng (trái và phải) nếu trên 10 phần tử
-      let leftDays = [];
-      let rightDays = [];
-
-      if (!isSplit) {
-        // <= 10 phần tử công nợ: Trình bày 1 cột duy nhất
-        leftDays = sortedDays;
-        rightDays = [];
       } else {
-        // > 10 phần tử công nợ: Tự động chia đôi thành 2 cột trái/phải
-        // Không cắt giữa các dòng của cùng 1 ngày, tìm vị trí chia ngày tối ưu nhất
-        // sao cho độ chênh lệch số dòng giữa 2 cột là nhỏ nhất tuyệt đối (chỉ 1-2 dòng)
-        let bestK = 1;
-        let minDiff = Infinity;
-        let runningLeft = 0;
-
-        for (let k = 1; k < sortedDays.length; k++) {
-          runningLeft += sortedDays[k - 1].entries.length;
-          const runningRight = totalEntriesCount - runningLeft;
-          const diff = Math.abs(runningLeft - runningRight);
-          if (diff < minDiff) {
-            minDiff = diff;
-            bestK = k;
-          }
-        }
-
-        leftDays = sortedDays.slice(0, bestK);
-        rightDays = sortedDays.slice(bestK);
+        setImageUris(imageUrls);
+        setImageUri(dataUrl || imageUrls[0]);
       }
-
-      // Chiều cao dòng chuẩn hóa đơn kế toán, cân đối thanh lịch
-      const rowHeight = 34;
-      const tableHeaderHeight = 38;
-      // Tăng kích thước chiều cao dòng tổng kết để thoáng và chữ to hơn
-      const summaryRowHeight = 46;
-      const startTableY = 78;
-
-      const leftEntriesCount = leftDays.reduce((sum, d) => sum + d.entries.length, 0);
-      const rightEntriesCount = rightDays.reduce((sum, d) => sum + d.entries.length, 0);
-      const maxRowsInCol = Math.max(leftEntriesCount, rightEntriesCount, 1);
-      const tableContentHeight = maxRowsInCol * rowHeight;
-
-      // Các dòng tổng kết cuối bảng:
-      // 1. Tổng tiền hàng (mở ngoặc ngày đang lọc)
-      // 2. Tiền hàng trả về (nếu > 0)
-      // 3. Tiền đã thu (chi tiết ngày nào thanh toán bao nhiêu)
-      // 4. Còn lại phải thu (mở ngoặc ngày đang lọc)
-      // 5. Tổng công nợ cả tháng (chỉ thêm khi lọc khoảng ngày trong tháng, lọc cả tháng thì bỏ)
-      const paymentRowsCount = (paymentBreakdown && paymentBreakdown.length > 1)
-        ? (paymentBreakdown.length + 1)
-        : (totalPaymentAmount > 0 ? 1 : 0);
-      const summaryRowsCount = 1 + (totalReturnAmount > 0 ? 1 : 0) + paymentRowsCount + 1 + (!isFullMonth ? 1 : 0);
-      const summaryHeight = summaryRowsCount * summaryRowHeight;
-      const summaryStartY = startTableY + tableHeaderHeight + tableContentHeight + 16;
-
-      // Chiều cao cho bảng tổng hợp sản lượng thịt (chỉ khi xuất theo tháng)
-      const meatRowHeight = 32;
-      const meatHeaderHeight = 36;
-      const meatTotalHeight = 34;
-      const meatBoxHeight = hasMeatSummary
-        ? (meatHeaderHeight + (meatSummary.items.length * meatRowHeight) + meatTotalHeight)
-        : 0;
-
-      // Chiều cao bổ sung cho dòng ghi chú ngày không lấy hàng nếu là bảng 1 cột
-      const emptyDaysHeight = (!isSplit && emptyDays.length > 0) ? 28 : 0;
-      
-      let canvasHeight = 0;
-      if (isSplit) {
-        const bottomHeight = Math.max(summaryHeight, (hasMeatSummary ? meatBoxHeight : 0) + (emptyDays.length > 0 ? 30 : 0));
-        canvasHeight = summaryStartY + bottomHeight + 30;
-      } else {
-        canvasHeight = summaryStartY + summaryHeight + emptyDaysHeight + (hasMeatSummary ? (meatBoxHeight + 20) : 0) + 30;
-      }
-
-      // Tạo canvas và phóng tỉ lệ 2x cho độ nét cao (Retina)
-      const canvas = document.createElement('canvas');
-      const scale = 2;
-      canvas.width = canvasWidth * scale;
-      canvas.height = canvasHeight * scale;
-      const ctx = canvas.getContext('2d');
-      ctx.scale(scale, scale);
-
-      // Nền trắng tinh khôi
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-      // ─── PHẦN TIÊU ĐỀ KHÁCH HÀNG: CARD BO GÓC TRANG NHÃ ───
-      const headerCardHeight = 44;
-      const headerCardY = 20;
-      const cardRadius = 8;
-      const cardX = startX;
-      const cardW = canvasWidth - startX * 2;
-
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cardX + cardRadius, headerCardY);
-      ctx.lineTo(cardX + cardW - cardRadius, headerCardY);
-      ctx.quadraticCurveTo(cardX + cardW, headerCardY, cardX + cardW, headerCardY + cardRadius);
-      ctx.lineTo(cardX + cardW, headerCardY + headerCardHeight - cardRadius);
-      ctx.quadraticCurveTo(cardX + cardW, headerCardY + headerCardHeight, cardX + cardW - cardRadius, headerCardY + headerCardHeight);
-      ctx.lineTo(cardX + cardRadius, headerCardY + headerCardHeight);
-      ctx.quadraticCurveTo(cardX, headerCardY + headerCardHeight, cardX, headerCardY + headerCardHeight - cardRadius);
-      ctx.lineTo(cardX, headerCardY + cardRadius);
-      ctx.quadraticCurveTo(cardX, headerCardY, cardX + cardRadius, headerCardY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      let titleText = `Khách hàng: ${cust?.name || ''}`;
-      if (isFullMonth && monthStr) {
-        titleText += ` - Tháng ${monthStr}`;
-      } else if (activeFrom === activeTo) {
-        titleText += ` (Ngày ${activeFrom})`;
-      } else {
-        titleText += ` (Từ ${activeFrom} đến ${activeTo})`;
-      }
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = 'bold 16.5px Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(titleText, canvasWidth / 2, headerCardY + headerCardHeight / 2);
-
-      // Hàm vẽ 1 panel bảng (gồm Header và các dòng)
-      const drawPanel = (panelDays, panelStartX) => {
-        let panelY = startTableY;
-
-        // 1. Tiêu đề bảng của panel
-        ctx.fillStyle = '#F8FAFC';
-        ctx.fillRect(panelStartX, panelY, panelWidth, tableHeaderHeight);
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(panelStartX, panelY, panelWidth, tableHeaderHeight);
-
-        // Kẻ dọc các cột header
-        const pColX = [
-          panelStartX,
-          panelStartX + colWidths[0],
-          panelStartX + colWidths[0] + colWidths[1],
-          panelStartX + colWidths[0] + colWidths[1] + colWidths[2],
-          panelStartX + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3],
-        ];
-
-        ctx.strokeStyle = '#CBD5E1';
-        ctx.lineWidth = 1;
-        for (let c = 1; c < pColX.length; c++) {
-          ctx.beginPath();
-          ctx.moveTo(pColX[c], panelY);
-          ctx.lineTo(pColX[c], panelY + tableHeaderHeight);
-          ctx.stroke();
-        }
-
-        // Chữ header (nhã nhặn, sắc nét)
-        ctx.fillStyle = '#334155';
-        ctx.font = 'bold 13.5px Arial, sans-serif';
-        ctx.textBaseline = 'middle';
-        const hMid = panelY + tableHeaderHeight / 2;
-
-        ctx.textAlign = 'center';
-        ctx.fillText('NGÀY', pColX[0] + colWidths[0] / 2, hMid);
-
-        ctx.textAlign = 'left';
-        ctx.fillText('TÊN HÀNG', pColX[1] + 8, hMid);
-
-        ctx.textAlign = 'right';
-        ctx.fillText('SL (KG)', pColX[2] + colWidths[2] - 8, hMid);
-        ctx.fillText('ĐƠN GIÁ', pColX[3] + colWidths[3] - 8, hMid);
-        ctx.fillText('THÀNH TIỀN', pColX[4] + colWidths[4] - 8, hMid);
-
-        panelY += tableHeaderHeight;
-
-        // 2. Các dòng dữ liệu
-        panelDays.forEach((day) => {
-          const dayHeight = day.entries.length * rowHeight;
-          const dayStartY = panelY;
-
-          day.entries.forEach((entry, idx) => {
-            const itemY = dayStartY + idx * rowHeight;
-            const midY = itemY + rowHeight / 2;
-
-            const isDayTotal = entry.type === 'DAY_TOTAL';
-
-            // Nền trắng (dòng tổng ngày dùng nền xám rất nhạt)
-            ctx.fillStyle = isDayTotal ? '#F8FAFC' : '#FFFFFF';
-            ctx.fillRect(panelStartX, itemY, panelWidth, rowHeight);
-
-            // Đường viền trên phân cách giữa danh sách thịt và dòng tổng
-            if (isDayTotal) {
-              ctx.strokeStyle = '#CBD5E1';
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.moveTo(pColX[1], itemY);
-              ctx.lineTo(panelStartX + panelWidth, itemY);
-              ctx.stroke();
-            }
-
-            // Cột 1: Tên hàng (giới hạn độ rộng trong cột để không tràn sang cột SL / Đơn giá)
-            const fitEntryName = (rawText) => {
-              const str = String(rawText || '');
-              const maxW = colWidths[1] - 14;
-              if (ctx.measureText(str).width <= maxW) return str;
-              let trimmed = str;
-              while (trimmed.length > 1 && ctx.measureText(`${trimmed}...`).width > maxW) {
-                trimmed = trimmed.slice(0, -1);
-              }
-              return `${trimmed.trim()}...`;
-            };
-
-            ctx.textAlign = 'left';
-            if (isDayTotal) {
-              ctx.fillStyle = '#0F172A';
-              ctx.font = 'bold 13.5px Arial, sans-serif';
-              ctx.fillText(fitEntryName(entry.name), pColX[1] + 8, midY);
-            } else if (entry.type === 'RETURN') {
-              ctx.fillStyle = '#DC2626';
-              ctx.font = '13.5px Arial, sans-serif';
-              ctx.fillText(fitEntryName(entry.name), pColX[1] + 8, midY);
-            } else if (entry.type === 'PAYMENT') {
-              ctx.fillStyle = '#059669';
-              ctx.font = '13.5px Arial, sans-serif';
-              ctx.fillText(fitEntryName(entry.name), pColX[1] + 8, midY);
-            } else {
-              ctx.fillStyle = '#0F172A';
-              ctx.font = '13.5px Arial, sans-serif';
-              ctx.fillText(fitEntryName(entry.name), pColX[1] + 8, midY);
-            }
-
-            // Cột 2: Số lượng
-            ctx.textAlign = 'right';
-            if (isDayTotal) {
-              ctx.fillStyle = '#64748B';
-              ctx.font = '14px Arial, sans-serif';
-              ctx.fillText('-', pColX[2] + colWidths[2] - 8, midY);
-            } else {
-              const numQty = parseFloat(entry.quantity);
-              const qtyText = (entry.quantity !== null && entry.quantity !== undefined && !isNaN(numQty))
-                ? (Number.isInteger(numQty) ? String(numQty) : parseFloat(numQty.toFixed(2)).toString())
-                : '-';
-              if (entry.type === 'RETURN') {
-                ctx.fillStyle = '#DC2626';
-              } else {
-                ctx.fillStyle = '#0F172A';
-              }
-              ctx.font = '14px Arial, sans-serif';
-              ctx.fillText(qtyText, pColX[2] + colWidths[2] - 8, midY);
-            }
-
-            // Cột 3: Đơn giá
-            ctx.textAlign = 'right';
-            if (isDayTotal) {
-              ctx.fillStyle = '#64748B';
-              ctx.font = 'bold 14.5px Arial, sans-serif';
-              ctx.fillText('-', pColX[3] + colWidths[3] - 8, midY);
-            } else {
-              const numPrice = parseFloat(entry.price);
-              const priceText = (entry.price !== null && entry.price !== undefined && !isNaN(numPrice) && numPrice > 0)
-                ? new Intl.NumberFormat('vi-VN').format(Math.round(numPrice))
-                : '-';
-              if (entry.type === 'RETURN') {
-                ctx.fillStyle = '#DC2626';
-                ctx.font = 'bold 14.5px Arial, sans-serif';
-              } else {
-                ctx.fillStyle = '#0F172A';
-                ctx.font = 'bold 14.5px Arial, sans-serif';
-              }
-              ctx.fillText(priceText, pColX[3] + colWidths[3] - 8, midY);
-            }
-
-            // Cột 4: Thành tiền
-            ctx.textAlign = 'right';
-            const numAmount = parseFloat(entry.amount || 0);
-            const formattedAmount = new Intl.NumberFormat('vi-VN').format(Math.round(numAmount));
-            if (isDayTotal) {
-              ctx.fillStyle = '#0F172A';
-              ctx.font = 'bold 15px Arial, sans-serif';
-              ctx.fillText(formattedAmount, pColX[4] + colWidths[4] - 8, midY);
-            } else if (entry.type === 'RETURN') {
-              ctx.fillStyle = '#DC2626';
-              ctx.font = 'bold 15px Arial, sans-serif';
-              ctx.fillText(`-${formattedAmount}`, pColX[4] + colWidths[4] - 8, midY);
-            } else if (entry.type === 'PAYMENT') {
-              ctx.fillStyle = '#059669';
-              ctx.font = 'bold 15px Arial, sans-serif';
-              ctx.fillText(`-${formattedAmount}`, pColX[4] + colWidths[4] - 8, midY);
-            } else {
-              ctx.fillStyle = '#0F172A';
-              ctx.font = 'bold 15px Arial, sans-serif';
-              ctx.fillText(formattedAmount, pColX[4] + colWidths[4] - 8, midY);
-            }
-
-            // Đường kẻ ngang giữa các món trong ngày (rất mảnh nhẹ)
-            if (idx < day.entries.length - 1) {
-              ctx.strokeStyle = '#F1F5F9';
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.moveTo(pColX[1], itemY + rowHeight);
-              ctx.lineTo(panelStartX + panelWidth, itemY + rowHeight);
-              ctx.stroke();
-            }
-          });
-
-          // Kẻ dọc giữa các cột cho toàn ngày này
-          ctx.strokeStyle = '#CBD5E1';
-          ctx.lineWidth = 1;
-          for (let c = 1; c < pColX.length; c++) {
-            ctx.beginPath();
-            ctx.moveTo(pColX[c], dayStartY);
-            ctx.lineTo(pColX[c], dayStartY + dayHeight);
-            ctx.stroke();
-          }
-
-          // Cột 0: Ô ngày gộp chung (nền xám nhẹ làm nổi bật ngày)
-          ctx.fillStyle = '#F8FAFC';
-          ctx.fillRect(pColX[0], dayStartY, colWidths[0], dayHeight);
-          ctx.strokeStyle = '#CBD5E1';
-          ctx.strokeRect(pColX[0], dayStartY, colWidths[0], dayHeight);
-
-          // Chữ ngày căn giữa (Có thêm ngày âm lịch bên dưới)
-          if (day.displayLunarDate) {
-            ctx.fillStyle = '#334155';
-            ctx.font = 'bold 12.5px Arial, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(day.displayDate, pColX[0] + colWidths[0] / 2, dayStartY + dayHeight / 2 - 7);
-
-            ctx.fillStyle = '#64748B';
-            ctx.font = '10px Arial, sans-serif';
-            ctx.fillText(`(${day.displayLunarDate} âm)`, pColX[0] + colWidths[0] / 2, dayStartY + dayHeight / 2 + 8);
-          } else {
-            ctx.fillStyle = '#334155';
-            ctx.font = '13.5px Arial, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(day.displayDate, pColX[0] + colWidths[0] / 2, dayStartY + dayHeight / 2);
-          }
-
-          // Đường kẻ ngang phân tách giữa các ngày (đậm và rõ hơn)
-          ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(panelStartX, dayStartY + dayHeight);
-          ctx.lineTo(panelStartX + panelWidth, dayStartY + dayHeight);
-          ctx.stroke();
-
-          panelY += dayHeight;
-        });
-
-        // Viền bao quanh toàn bộ panel (mảnh, sắc nét)
-        ctx.strokeStyle = '#64748B';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(panelStartX, startTableY, panelWidth, panelY - startTableY);
-
-        return panelY;
-      };
-
-      // Vẽ Panel Trái (Cột 1)
-      const leftEndY = drawPanel(leftDays, startX);
-
-      // Vẽ Panel Phải (Cột 2) nếu có chia đôi
-      let rightEndY = leftEndY;
-      if (isSplit && rightDays.length > 0) {
-        const rightStartX = startX + panelWidth + panelGap;
-        rightEndY = drawPanel(rightDays, rightStartX);
-      }
-
-      // ─── PHẦN TỔNG KẾT CUỐI BẢNG (CHUẨN KẾ TOÁN SANG TRỌNG) ───
-      // Đặt khối tổng kết ở bên phải (dưới Cột 2 nếu chia đôi, hoặc dưới Cột 1 nếu không chia)
-      const summaryStartX = isSplit ? (startX + panelWidth + panelGap) : startX;
-      // Tăng chiều rộng cột trái lên 350px để nhãn kèm ngày hiển thị thoải mái
-      const summaryColLeftWidth = 350;
-      let curSummaryY = summaryStartY;
-
-      // Chuỗi hiển thị khoảng ngày đang lọc (ví dụ: 01/08 - 15/08)
-      let filterRangeStr = '';
-      if (activeFrom && activeTo) {
-        if (activeFrom === activeTo) {
-          filterRangeStr = activeFrom.substring(0, 5);
-        } else {
-          filterRangeStr = `${activeFrom.substring(0, 5)} - ${activeTo.substring(0, 5)}`;
-        }
-      } else if (monthStr) {
-        filterRangeStr = `Tháng ${monthStr}`;
-      }
-
-      // Dòng 1: TỔNG TIỀN HÀNG (Mở ngoặc thêm ngày đang lọc)
-      const meatLabel = filterRangeStr ? `TỔNG TIỀN HÀNG (${filterRangeStr}):` : 'TỔNG TIỀN HÀNG:';
-      ctx.fillStyle = '#F8FAFC';
-      ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-      ctx.beginPath();
-      ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-      ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-      ctx.stroke();
-
-      ctx.fillStyle = '#475569';
-      ctx.font = 'bold 14px Arial, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(meatLabel, summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-      ctx.fillStyle = '#0F172A';
-      ctx.font = 'bold 17.5px Arial, sans-serif';
-      ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(totalMeatAmount)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-      curSummaryY += summaryRowHeight;
-
-      // Dòng 2: TIỀN HÀNG TRẢ VỀ (Nếu có)
-      if (totalReturnAmount > 0) {
-        ctx.fillStyle = '#FFF7ED';
-        ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-        ctx.strokeStyle = '#FED7AA';
-        ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-        ctx.beginPath();
-        ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-        ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-        ctx.stroke();
-
-        ctx.fillStyle = '#C2410C';
-        ctx.font = 'bold 14px Arial, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText('TIỀN HÀNG TRẢ VỀ:', summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-        ctx.fillStyle = '#DC2626';
-        ctx.font = 'bold 17.5px Arial, sans-serif';
-        ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totalReturnAmount)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-        curSummaryY += summaryRowHeight;
-      }
-
-      // Dòng 3: CÁC KHOẢN ĐÃ THU (Liệt kê chi tiết từng đợt thanh toán bao nhiêu)
-      if (totalPaymentAmount > 0) {
-        if (!paymentBreakdown || paymentBreakdown.length <= 1) {
-          const pItem = paymentBreakdown && paymentBreakdown[0];
-          const paidLabel = pItem
-            ? `ĐÃ THU (${pItem.displayDate}):`
-            : (paymentSummaryText ? `ĐÃ THU (${paymentSummaryText}):` : 'ĐÃ THU:');
-
-          ctx.fillStyle = '#F0FDF4';
-          ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-          ctx.strokeStyle = '#BBF7D0';
-          ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-          ctx.beginPath();
-          ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-          ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-          ctx.stroke();
-
-          ctx.fillStyle = '#047857';
-          ctx.font = 'bold 13.5px Arial, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(paidLabel, summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-          ctx.fillStyle = '#059669';
-          ctx.font = 'bold 17.5px Arial, sans-serif';
-          ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totalPaymentAmount)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-          curSummaryY += summaryRowHeight;
-        } else {
-          // Khi có nhiều đợt thanh toán: Liệt kê chi tiết từng đợt thanh toán vào bảng
-          paymentBreakdown.forEach((pItem) => {
-            ctx.fillStyle = '#F0FDF4';
-            ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-            ctx.strokeStyle = '#BBF7D0';
-            ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-            ctx.beginPath();
-            ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-            ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-            ctx.stroke();
-
-            ctx.fillStyle = '#047857';
-            ctx.font = 'bold 13.5px Arial, sans-serif';
-            ctx.textAlign = 'right';
-            ctx.fillText(`ĐÃ THU (${pItem.displayDate}):`, summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-            ctx.fillStyle = '#059669';
-            ctx.font = 'bold 16.5px Arial, sans-serif';
-            ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(pItem.amount)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-            curSummaryY += summaryRowHeight;
-          });
-
-          // Dòng TỔNG ĐÃ THU để tiện đối soát với Tổng tiền hàng
-          ctx.fillStyle = '#DCFCE7';
-          ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-          ctx.strokeStyle = '#86EFAC';
-          ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-          ctx.beginPath();
-          ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-          ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-          ctx.stroke();
-
-          ctx.fillStyle = '#166534';
-          ctx.font = 'bold 14px Arial, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText('TỔNG ĐÃ THU:', summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-          ctx.fillStyle = '#15803D';
-          ctx.font = 'bold 17.5px Arial, sans-serif';
-          ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totalPaymentAmount)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-          curSummaryY += summaryRowHeight;
-        }
-      }
-
-      // Dòng 4: CÒN LẠI PHẢI THU (Mở ngoặc thêm ngày đang lọc)
-      const finalDebt = Math.max(0, totalMeatAmount - totalReturnAmount - totalPaymentAmount);
-      const debtLabel = filterRangeStr ? `CÒN LẠI PHẢI THU (${filterRangeStr}):` : 'CÒN LẠI PHẢI THU:';
-      ctx.fillStyle = '#EFF6FF';
-      ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-      ctx.strokeStyle = '#93C5FD';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-      ctx.beginPath();
-      ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-      ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-      ctx.stroke();
-
-      ctx.fillStyle = '#1E3A8A';
-      ctx.font = 'bold 14.5px Arial, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(debtLabel, summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-
-      ctx.fillStyle = finalDebt > 0 ? '#DC2626' : '#059669';
-      ctx.font = 'bold 20.5px Arial, sans-serif';
-      ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(finalDebt)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-      curSummaryY += summaryRowHeight;
-
-      // Dòng 5: TỔNG CÔNG NỢ CẢ THÁNG (Chỉ hiển thị khi lọc khoảng ngày, nếu lọc cả tháng thì bỏ vì đã có dòng Còn lại phải thu)
-      if (!isFullMonth) {
-        const wholeMonthLabel = monthStr ? `TỔNG CÔNG NỢ CẢ THÁNG (Tháng ${monthStr}):` : 'TỔNG CÔNG NỢ CẢ THÁNG:';
-        ctx.fillStyle = '#FEF2F2';
-        ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-        ctx.strokeStyle = '#FECACA';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-
-        ctx.beginPath();
-        ctx.moveTo(summaryStartX + summaryColLeftWidth, curSummaryY);
-        ctx.lineTo(summaryStartX + summaryColLeftWidth, curSummaryY + summaryRowHeight);
-        ctx.stroke();
-
-        ctx.fillStyle = '#991B1B';
-        ctx.font = 'bold 14.5px Arial, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(wholeMonthLabel, summaryStartX + summaryColLeftWidth - 10, curSummaryY + summaryRowHeight / 2);
-
-        ctx.fillStyle = wholeMonthDebt > 0 ? '#DC2626' : '#059669';
-        ctx.font = 'bold 21px Arial, sans-serif';
-        ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(wholeMonthDebt)} đ`, summaryStartX + panelWidth - 10, curSummaryY + summaryRowHeight / 2);
-        curSummaryY += summaryRowHeight;
-      }
-
-      // Viền khung ngoài khối tổng kết
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(summaryStartX, summaryStartY, panelWidth, curSummaryY - summaryStartY);
-
-      // ─── BẢNG TỔNG HỢP SẢN LƯỢNG THỊT (CHỈ XUẤT HIỆN KHI XUẤT THEO THÁNG) ───
-      if (hasMeatSummary) {
-        const meatPanelWidth = panelWidth;
-        const meatStartX = startX;
-        const meatStartY = isSplit ? summaryStartY : (curSummaryY + (emptyDays.length > 0 ? 44 : 20));
-        let curMeatY = meatStartY;
-
-        // 1. Header bảng sản lượng thịt
-        ctx.fillStyle = '#EFF6FF';
-        ctx.fillRect(meatStartX, curMeatY, meatPanelWidth, meatHeaderHeight);
-        ctx.strokeStyle = '#93C5FD';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(meatStartX, curMeatY, meatPanelWidth, meatHeaderHeight);
-
-        const meatRangeHeaderTitle = isFullMonth
-          ? `THÁNG ${monthStr}`
-          : (activeFrom === activeTo ? `NGÀY ${activeFrom}` : `(TỪ ${activeFrom} ĐẾN ${activeTo})`);
-
-        ctx.fillStyle = '#1E3A8A';
-        ctx.font = 'bold 13.5px Arial, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`🥩 TỔNG HỢP SẢN LƯỢNG THỊT ${meatRangeHeaderTitle} (không tính tiền hàng)`, meatStartX + meatPanelWidth / 2, curMeatY + meatHeaderHeight / 2);
-        curMeatY += meatHeaderHeight;
-
-        // 2. Từng loại thịt
-        meatSummary.items.forEach((item, idx) => {
-          ctx.fillStyle = (idx % 2 === 1) ? '#F8FAFC' : '#FFFFFF';
-          ctx.fillRect(meatStartX, curMeatY, meatPanelWidth, meatRowHeight);
-          ctx.strokeStyle = '#E2E8F0';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(meatStartX, curMeatY, meatPanelWidth, meatRowHeight);
-
-          // Cột tên thịt (căn trái)
-          ctx.fillStyle = '#334155';
-          ctx.font = '13.5px Arial, sans-serif';
-          ctx.textAlign = 'left';
-          ctx.fillText(`• ${item.name}`, meatStartX + 12, curMeatY + meatRowHeight / 2);
-
-          // Cột số lượng kg (căn phải)
-          const qtyText = `${Number(item.quantity.toFixed(2)).toLocaleString('vi-VN')} ${item.unit}`;
-          ctx.fillStyle = '#0F172A';
-          ctx.font = 'bold 14px Arial, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText(qtyText, meatStartX + meatPanelWidth - 12, curMeatY + meatRowHeight / 2);
-
-          curMeatY += meatRowHeight;
-        });
-
-        // 3. Dòng tổng cộng sản lượng thịt
-        ctx.fillStyle = '#F0FDF4';
-        ctx.fillRect(meatStartX, curMeatY, meatPanelWidth, meatTotalHeight);
-        ctx.strokeStyle = '#BBF7D0';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(meatStartX, curMeatY, meatPanelWidth, meatTotalHeight);
-
-        ctx.fillStyle = '#047857';
-        ctx.font = 'bold 13.5px Arial, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText('➡️ TỔNG CỘNG SẢN LƯỢNG:', meatStartX + 12, curMeatY + meatTotalHeight / 2);
-
-        const totalQtyText = `${Number(meatSummary.grandTotalQty.toFixed(2)).toLocaleString('vi-VN')} kg`;
-        ctx.fillStyle = '#059669';
-        ctx.font = 'bold 15px Arial, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(totalQtyText, meatStartX + meatPanelWidth - 12, curMeatY + meatTotalHeight / 2);
-        curMeatY += meatTotalHeight;
-
-        // Viền tổng thể bảng sản lượng thịt
-        ctx.strokeStyle = '#64748B';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(meatStartX, meatStartY, meatPanelWidth, curMeatY - meatStartY);
-      }
-
-      // ─── LIỆT KÊ CÁC NGÀY KHÔNG PHÁT SINH CÔNG NỢ (LIỆT KÊ BÌNH THƯỜNG, KHÔNG DÙNG BẢNG) ───
-      if (emptyDays.length > 0) {
-        ctx.font = 'italic 13.5px Arial, sans-serif';
-        ctx.fillStyle = '#475569';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-
-        const noteText = `* Các ngày không phát sinh công nợ: Ngày ${emptyDays.join(', ')}`;
-        const maxTextWidth = isSplit ? panelWidth : (canvasWidth - startX * 2);
-        const words = noteText.split(' ');
-        let line = '';
-        let noteCurY = isSplit
-          ? (hasMeatSummary ? (summaryStartY + meatBoxHeight + 10) : (summaryStartY + 14))
-          : (curSummaryY + (hasMeatSummary ? (meatBoxHeight + 36) : 16));
-
-        for (let n = 0; n < words.length; n++) {
-          const testLine = line + words[n] + ' ';
-          const metrics = ctx.measureText(testLine);
-          if (metrics.width > maxTextWidth && n > 0) {
-            ctx.fillText(line.trim(), startX, noteCurY);
-            line = words[n] + ' ';
-            noteCurY += 22;
-          } else {
-            line = testLine;
-          }
-        }
-        ctx.fillText(line.trim(), startX, noteCurY);
-      }
-
-      // Xuất Base64 ảnh
-      const url = canvas.toDataURL('image/png');
-      setImageUri(url);
-
     } catch (err) {
       console.error('[GENERATE IMAGE ERROR]', err);
     } finally {
       setGenerating(false);
     }
   };
+
 
   // 4. Tạo file ảnh Bảng sản lượng chi tiết (4 cột: Mặt hàng | Số kg | Đơn giá | Thành tiền) chuẩn như mẫu
   const generateVolumeImage = (transList, payList, cust, customFromDate, customToDate, triggerPopup = false) => {
@@ -2185,6 +1427,22 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
     const meatText = (monthlyMeatSummary.items && monthlyMeatSummary.items.length > 0)
       ? `\n\n${buildMonthlyMeatSummaryText(monthlyMeatSummary, customer?.name, rangeLabel)}`
       : '';
+
+    // Khách nhiều dòng được chia thành nhiều trang ảnh: tải/gửi cả bộ ảnh cùng lúc, đánh số thứ tự trong tên file
+    if (imageUris.length > 1) {
+      const pad = String(imageUris.length).length;
+      await downloadOrShareMultipleImages({
+        items: imageUris.map((uri, idx) => ({
+          imageUri: uri,
+          fileName: fileName.replace(/\.png$/, `_trang${String(idx + 1).padStart(pad, '0')}.png`),
+          customerName: customer?.name,
+          phone: customer?.phone,
+        })),
+        title: `Công nợ ${customer?.name || ''}`,
+        text: `Bảng kê công nợ khách hàng ${customer?.name || ''} (${safeRange}) - ${imageUris.length} ảnh${meatText}`,
+      });
+      return;
+    }
 
     await downloadOrShareImage({
       imageUri,
@@ -2705,22 +1963,33 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                         </View>
                       </View>
 
-                      <TouchableOpacity
-                        style={styles.imageShadowFrame}
-                        activeOpacity={0.9}
-                        onPress={() => imagePreviewModalRef.current?.open(imageUri, { autoFitWidth: isMobileDevice() })}
-                      >
-                        <Image
-                          source={{ uri: imageUri }}
-                          style={styles.previewImage}
-                          resizeMode="contain"
-                        />
-                        <View style={styles.zoomImageOverlayBadge}>
-                          <Text style={styles.zoomImageOverlayText}>
-                            🔍 Bấm vào ảnh để xem phóng to chi tiết
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
+                      {imageUris.length > 1 && (
+                        <Text style={styles.helperText}>
+                          📄 Bảng kê dài nên được chia thành {imageUris.length} ảnh để xem rõ trên điện thoại. Khi gửi, cả {imageUris.length} ảnh sẽ được gửi cùng lúc.
+                        </Text>
+                      )}
+
+                      {(imageUris.length > 0 ? imageUris : [imageUri]).map((pageUri, pageIdx, allPages) => (
+                        <TouchableOpacity
+                          key={`debt-page-${pageIdx}`}
+                          style={styles.imageShadowFrame}
+                          activeOpacity={0.9}
+                          onPress={() => imagePreviewModalRef.current?.open(pageUri, { autoFitWidth: isMobileDevice() })}
+                        >
+                          <Image
+                            source={{ uri: pageUri }}
+                            style={styles.previewImage}
+                            resizeMode="contain"
+                          />
+                          <View style={styles.zoomImageOverlayBadge}>
+                            <Text style={styles.zoomImageOverlayText}>
+                              {allPages.length > 1
+                                ? `🔍 Trang ${pageIdx + 1}/${allPages.length} - bấm để phóng to`
+                                : '🔍 Bấm vào ảnh để xem phóng to chi tiết'}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      ))}
 
                       <Text style={styles.helperText}>
                         {isMobileDevice()

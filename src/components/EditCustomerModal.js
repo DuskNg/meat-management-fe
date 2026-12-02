@@ -25,6 +25,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   const [roundQty1Decimal, setRoundQty1Decimal] = useState(false);
+  const [addExtra5Percent, setAddExtra5Percent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -38,6 +39,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
       setAddress(customerData.address || '');
       setNote(customerData.note || '');
       setRoundQty1Decimal(Boolean(customerData.roundQty1Decimal));
+      setAddExtra5Percent(Boolean(customerData.addExtra5Percent));
       setError('');
       setVisible(true);
     },
@@ -70,6 +72,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
         address: address.trim() || null,
         note: note.trim() || null,
         roundQty1Decimal,
+        addExtra5Percent,
       });
 
       if (response.data.success) {
@@ -150,6 +153,25 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
                 </Text>
                 <Text style={styles.optionToggleDesc}>
                   Chỉ áp dụng khi xem & xuất ảnh/Excel trên Portal của riêng khách này; tự động tính lại Thành tiền theo số kg đã làm tròn.
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Tùy chọn cộng thêm 5% trên (Tổng tiền hàng - Trả hàng) cho riêng khách này */}
+            <TouchableOpacity
+              style={[styles.optionToggleRow, addExtra5Percent && styles.optionToggleRowActive]}
+              onPress={() => setAddExtra5Percent((prev) => !prev)}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.optionCheckbox, addExtra5Percent && styles.optionCheckboxActive]}>
+                {addExtra5Percent && <Text style={styles.optionCheckboxTick}>✓</Text>}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionToggleTitle}>
+                  Tính thêm 5% tổng công nợ hàng tháng
+                </Text>
+                <Text style={styles.optionToggleDesc}>
+                  Cộng thêm 5% trên (Tổng tiền hàng - Tiền hàng trả về) rồi mới trừ Đã thanh toán trên Portal & Xuất nợ của riêng khách này.
                 </Text>
               </View>
             </TouchableOpacity>

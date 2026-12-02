@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle, us
 import {
   StyleSheet,
   Text,
+  TextInput,
   View,
   Image,
   TouchableOpacity,
@@ -12,6 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import SmoothModal from './SmoothModal';
+import CustomSelect from './CustomSelect';
 import { API_HOST, api, resolveMediaUrl } from '../api/client';
 import axios from 'axios';
 import { downloadOrShareImage, shareTextToZalo, isMobileDevice } from '../utils/imageShareHelper';
@@ -80,7 +82,7 @@ const copyTextToClipboard = async (text) => {
  */
 const InvoiceImageViewerModal = forwardRef((props, ref) => {
   // portalToken + portalSessionToken: chỉ truyền vào khi dùng trong portal khách hàng (không có auth Bearer)
-  const { portalToken, portalSessionToken, onEditDayData } = props;
+  const { portalToken, portalSessionToken, onRefreshPortal } = props;
   const isPortalMode = Boolean(portalToken);
   const { width: windowWidth } = useWindowDimensions();
   const isWide = windowWidth >= 840;
@@ -91,6 +93,22 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
   const [title, setTitle] = useState('Ảnh hóa đơn');
   const [subtitle, setSubtitle] = useState('');
   const [onDeleteCallback, setOnDeleteCallback] = useState(null);
+
+  // State hỗ trợ sửa đơn trực tiếp trong modal xem ảnh (yêu cầu mã PIN Thu/Sửa nợ)
+  const [actionToken, setActionToken] = useState(null);
+  const [pinModalVisible, setPinModalVisible] = useState(false);
+  const [pinValue, setPinValue] = useState('');
+  const [pinShow, setPinShow] = useState(false);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
+  const [editProducts, setEditProducts] = useState([]);
+  const [editItems, setEditItems] = useState([]);
+  const [editNote, setEditNote] = useState('');
+  const [openProductRowIdx, setOpenProductRowIdx] = useState(null);
 
   // State hỗ trợ hiển thị số liệu ngày và điều hướng Hôm trước / Hôm sau
   const [dayData, setDayData] = useState(null);
@@ -179,10 +197,16 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
       setIsSyncingCloud(false);
       setIsMissingFile(false);
       setSyncedUrls({}); // Xóa cache URL đã sync của lần mở trước
+      setIsEditing(false);
+      setEditingTx(null);
+      setEditItems([]);
+      setOpenProductRowIdx(null);
       setVisible(true);
     },
     close: () => {
       setVisible(false);
+      setIsEditing(false);
+      setPinModalVisible(false);
       resetZoom();
       setMobileViewMode('split');
       setDayData(null);
@@ -193,11 +217,206 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
 
   const handleClose = () => {
     setVisible(false);
+    setIsEditing(false);
+    setPinModalVisible(false);
     resetZoom();
     setMobileViewMode('split');
     setDayData(null);
     setOnPrevDayCallback(null);
     setOnNextDayCallback(null);
+  };
+
+  // Định dạng ngày từ ISO string sang DD/MM/YYYY để khớp với dayData.dateKey
+  const formatTxDateKey = (dateVal) => {
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return '';
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  };
+
+  // Tải danh sách sản phẩm & giao dịch gần nhất để chuyển sang chế độ sửa trực tiếp tại chỗ
+  const loadAndEnterInlineEdit = async (tok) => {
+    if (!portalToken || !dayData) return;
+    try {
+      setEditLoading(true);
+      const res = await axios.get(`${API_HOST}/api/v1/portal/debt-action/bootstrap/${portalToken}`, {
+        headers: { 'x-portal-action-token': tok },
+      });
+      const data = res.data?.data || {};
+      const recentTxs = data.recentTransactions || [];
+      const productsList = data.products || [];
+
+      const targetDateKey = (dayData.dateKey || '').trim();
+      const targetCust = (dayData.customerName || '').trim().toLowerCase();
+
+      let matchedTx = recentTxs.find((tx) => {
+        const txDateKey = formatTxDateKey(tx.date);
+        if (targetDateKey && txDateKey !== targetDateKey) return false;
+        if (targetCust && tx.customer?.name) {
+          return tx.customer.name.trim().toLowerCase() === targetCust;
+        }
+        return true;
+      });
+
+      if (!matchedTx && targetDateKey) {
+        matchedTx = recentTxs.find((tx) => formatTxDateKey(tx.date) === targetDateKey);
+      }
+
+      if (!matchedTx) {
+        showGlobalToast('Không tìm thấy đơn nợ gốc của ngày này để sửa trực tiếp.', 'warning');
+        return;
+      }
+
+      setEditProducts(productsList);
+      setEditingTx(matchedTx);
+      setEditNote(matchedTx.note || '');
+      setEditItems(
+        (matchedTx.items || []).map((it, idx) => ({
+          key: it.id || `item-${idx}`,
+          productId: it.productId,
+          productName: it.productName || it.product?.name || '',
+          quantity: String(it.quantity ?? ''),
+          price: String(Math.round(Number(it.price || 0))),
+          costPrice: Number(it.costPrice || 0),
+        }))
+      );
+      setOpenProductRowIdx(null);
+      setIsEditing(true);
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        setActionToken(null);
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.sessionStorage.removeItem(`portal_debt_action_${portalToken}`);
+        }
+        setPinValue('');
+        setPinError('');
+        setPinModalVisible(true);
+      } else {
+        showGlobalToast(err.response?.data?.message || 'Không thể tải dữ liệu để sửa hóa đơn.', 'error');
+      }
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  // Khi bấm nút Sửa ở header THÔNG TIN HÓA ĐƠN
+  const handleClickEditBtn = () => {
+    if (!portalToken) return;
+    const savedTok =
+      actionToken ||
+      (Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.sessionStorage.getItem(`portal_debt_action_${portalToken}`)
+        : null);
+
+    if (savedTok) {
+      setActionToken(savedTok);
+      loadAndEnterInlineEdit(savedTok);
+    } else {
+      setPinValue('');
+      setPinError('');
+      setPinShow(false);
+      setPinModalVisible(true);
+    }
+  };
+
+  // Xác thực mã PIN Thu / Sửa nợ, tắt pop-up nhập mã và mở sửa trực tiếp tại chỗ
+  const handleVerifyEditPin = async () => {
+    if (!pinValue || !pinValue.trim()) {
+      setPinError('Vui lòng nhập mã PIN bảo mật.');
+      return;
+    }
+    try {
+      setPinLoading(true);
+      setPinError('');
+      const res = await axios.post(`${API_HOST}/api/v1/portal/debt-action/verify-pin/${portalToken}`, {
+        pin: pinValue.trim(),
+      });
+      const tok = res.data?.actionToken;
+      if (!tok) {
+        setPinError('Không nhận được token xác thực từ máy chủ.');
+        return;
+      }
+      setActionToken(tok);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.sessionStorage.setItem(`portal_debt_action_${portalToken}`, tok);
+      }
+      setPinModalVisible(false);
+      showGlobalToast('Xác thực mã PIN thành công!', 'success');
+      loadAndEnterInlineEdit(tok);
+    } catch (err) {
+      setPinError(err.response?.data?.message || 'Mã PIN bảo mật không chính xác. Vui lòng thử lại.');
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  // Lưu thay đổi đơn nợ trực tiếp ngay trên bảng THÔNG TIN HÓA ĐƠN
+  const handleSaveInlineEdit = async () => {
+    if (!editingTx || !actionToken) return;
+    if (editItems.length === 0) {
+      showGlobalToast('Đơn nợ phải có ít nhất một mặt hàng.', 'warning');
+      return;
+    }
+
+    try {
+      setEditSaving(true);
+      const parsedItems = editItems.map((it) => {
+        const q = parseFloat(String(it.quantity).replace(',', '.'));
+        const p = parseFloat(String(it.price).replace(/[^0-9]/g, ''));
+        if (isNaN(q) || q <= 0 || isNaN(p) || p <= 0) {
+          throw new Error('Số lượng và đơn giá của mỗi dòng phải lớn hơn 0.');
+        }
+        return {
+          productId: it.productId,
+          productName: it.productName,
+          quantity: q,
+          price: p,
+          costPrice: it.costPrice || 0,
+        };
+      });
+
+      await axios.put(
+        `${API_HOST}/api/v1/portal/debt-action/update-debt/${portalToken}/${editingTx.id}`,
+        {
+          date: editingTx.date,
+          note: editNote ? editNote.trim() : null,
+          items: parsedItems,
+        },
+        {
+          headers: { 'x-portal-action-token': actionToken },
+        }
+      );
+
+      // Cập nhật ngay giao diện THÔNG TIN HÓA ĐƠN tại chỗ
+      const returnEntries = (dayData?.entries || []).filter((e) => e.type === 'RETURN');
+      const newMeatEntries = parsedItems.map((it) => ({
+        type: 'MEAT',
+        name: (it.productName || 'THỊT').toUpperCase(),
+        productName: it.productName,
+        quantity: it.quantity,
+        price: it.price,
+        amount: Math.round(it.quantity * it.price),
+        customerName: editingTx.customer?.name || dayData?.customerName,
+      }));
+      setDayData((prev) =>
+        prev
+          ? {
+              ...prev,
+              note: editNote ? editNote.trim() : '',
+              entries: [...newMeatEntries, ...returnEntries],
+            }
+          : prev
+      );
+
+      setIsEditing(false);
+      setEditingTx(null);
+      setEditItems([]);
+      showGlobalToast('Cập nhật đơn nợ thành công!', 'success');
+      if (onRefreshPortal) onRefreshPortal();
+    } catch (err) {
+      showGlobalToast(err.message || err.response?.data?.message || 'Không thể cập nhật đơn nợ.', 'error');
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handlePrevDay = () => {
@@ -592,7 +811,8 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
   }, [dayData]);
 
   return (
-    <SmoothModal visible={visible} onClose={handleClose} centered={true} zIndex={50000}>
+    <>
+      <SmoothModal visible={visible} onClose={handleClose} centered={true} zIndex={50000}>
       <View style={[styles.container, dayData && (isWide ? styles.containerWide : styles.containerMobileWithData)]}>
         {/* Thanh Header */}
         <View style={styles.headerRow}>
@@ -1049,7 +1269,9 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
               {/* Header đầu cột phải */}
               <View style={styles.dayDataHeader}>
                 <View style={styles.dayDataTitleRow}>
-                  <Text style={styles.dayDataTitle}>🧾 THÔNG TIN HÓA ĐƠN</Text>
+                  <Text style={styles.dayDataTitle}>
+                    {isEditing ? '✏️ SỬA ĐƠN HÓA ĐƠN' : '🧾 THÔNG TIN HÓA ĐƠN'}
+                  </Text>
                   {dayData.customerName ? (
                     <Text style={styles.dayDataCustomerTag} numberOfLines={1}>
                       🏢 {dayData.customerName}
@@ -1057,29 +1279,195 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                   ) : null}
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  {typeof onEditDayData === 'function' && (
+                  {isPortalMode && !isEditing && (
                     <TouchableOpacity
                       style={[styles.copyDayDataBtn, { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' }]}
-                      onPress={() => onEditDayData(dayData)}
+                      onPress={handleClickEditBtn}
+                      disabled={editLoading}
                       activeOpacity={0.7}
                       title="Sửa đơn nợ ngày này (yêu cầu mã PIN)"
                     >
-                      <Text style={[styles.copyDayDataBtnText, { color: '#B45309' }]}>✏️ Sửa</Text>
+                      {editLoading ? (
+                        <ActivityIndicator size="small" color="#B45309" />
+                      ) : (
+                        <Text style={[styles.copyDayDataBtnText, { color: '#B45309' }]}>✏️ Sửa</Text>
+                      )}
                     </TouchableOpacity>
                   )}
-                  <TouchableOpacity
-                    style={styles.copyDayDataBtn}
-                    onPress={handleCopyDaySummary}
-                    activeOpacity={0.7}
-                    title="Sao chép nội dung hóa đơn"
-                  >
-                    <Text style={styles.copyDayDataBtnText}>📋 Sao chép</Text>
-                  </TouchableOpacity>
+                  {isEditing ? (
+                    <TouchableOpacity
+                      style={[styles.copyDayDataBtn, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}
+                      onPress={() => {
+                        setIsEditing(false);
+                        setOpenProductRowIdx(null);
+                      }}
+                      disabled={editSaving}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.copyDayDataBtnText, { color: '#475569' }]}>✕ Hủy</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.copyDayDataBtn}
+                      onPress={handleCopyDaySummary}
+                      activeOpacity={0.7}
+                      title="Sao chép nội dung hóa đơn"
+                    >
+                      <Text style={styles.copyDayDataBtnText}>📋 Sao chép</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
 
-              {/* Bảng danh sách chi tiết các món thịt */}
-              <ScrollView style={styles.dayDataScroll} showsVerticalScrollIndicator={true}>
+              {isEditing ? (
+                <ScrollView style={styles.dayDataScroll} showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled">
+                  <View style={styles.inlineEditList}>
+                    {editItems.map((it, idx) => {
+                      const qNum = parseFloat(String(it.quantity).replace(',', '.')) || 0;
+                      const pNum = parseFloat(String(it.price).replace(/[^0-9]/g, '')) || 0;
+                      const rowTotal = Math.round(qNum * pNum);
+                      const isOpen = openProductRowIdx === idx;
+                      return (
+                        <View
+                          key={it.key || idx}
+                          style={[styles.inlineEditItemCard, isOpen && { zIndex: 999999, elevation: 999999 }]}
+                        >
+                          <View style={styles.inlineEditRowTop}>
+                            <View style={{ flex: 1, zIndex: isOpen ? 999999 : 1 }}>
+                              <CustomSelect
+                                items={editProducts}
+                                value={it.productId}
+                                placeholder="Chọn mặt hàng..."
+                                renderSelected={(p) => p?.name || it.productName || 'Chọn mặt hàng'}
+                                onOpenChange={(open) => setOpenProductRowIdx(open ? idx : null)}
+                                onSelect={(prod) => {
+                                  setEditItems((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx
+                                        ? {
+                                            ...row,
+                                            productId: prod.id,
+                                            productName: prod.name,
+                                            price: row.price && Number(row.price) > 0 ? row.price : String(Math.round(Number(prod.defaultPrice || 0))),
+                                          }
+                                        : row
+                                    )
+                                  );
+                                  setOpenProductRowIdx(null);
+                                }}
+                                style={{ borderWidth: 0, borderColor: 'transparent' }}
+                              />
+                            </View>
+                            <TouchableOpacity
+                              style={styles.inlineEditRemoveBtn}
+                              onPress={() => setEditItems((prev) => prev.filter((_, rIdx) => rIdx !== idx))}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={styles.inlineEditRemoveBtnText}>🗑️</Text>
+                            </TouchableOpacity>
+                          </View>
+
+                          <View style={styles.inlineEditInputsRow}>
+                            <View style={styles.inlineEditField}>
+                              <Text style={styles.inlineEditFieldLabel}>Số kg</Text>
+                              <TextInput
+                                style={styles.inlineEditInput}
+                                value={it.quantity}
+                                onChangeText={(val) =>
+                                  setEditItems((prev) =>
+                                    prev.map((row, rIdx) => (rIdx === idx ? { ...row, quantity: val } : row))
+                                  )
+                                }
+                                keyboardType="decimal-pad"
+                                placeholder="0"
+                              />
+                            </View>
+                            <View style={styles.inlineEditField}>
+                              <Text style={styles.inlineEditFieldLabel}>Đơn giá</Text>
+                              <TextInput
+                                style={styles.inlineEditInput}
+                                value={it.price}
+                                onChangeText={(val) =>
+                                  setEditItems((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx ? { ...row, price: val.replace(/[^0-9]/g, '') } : row
+                                    )
+                                  )
+                                }
+                                keyboardType="numeric"
+                                placeholder="0"
+                              />
+                            </View>
+                            <View style={styles.inlineEditAmountCol}>
+                              <Text style={styles.inlineEditFieldLabel}>Thành tiền</Text>
+                              <Text style={styles.inlineEditRowTotal}>{formatCurrency(rowTotal)}</Text>
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    })}
+
+                    <TouchableOpacity
+                      style={styles.inlineAddItemBtn}
+                      onPress={() => {
+                        const firstProd = editProducts[0];
+                        setEditItems((prev) => [
+                          ...prev,
+                          {
+                            key: `new-${Date.now()}`,
+                            productId: firstProd?.id || '',
+                            productName: firstProd?.name || '',
+                            quantity: '',
+                            price: firstProd?.defaultPrice ? String(Math.round(Number(firstProd.defaultPrice))) : '',
+                            costPrice: Number(firstProd?.costPrice || 0),
+                          },
+                        ]);
+                      }}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.inlineAddItemBtnText}>+ Thêm món</Text>
+                    </TouchableOpacity>
+
+                    <View style={styles.inlineNoteBox}>
+                      <Text style={styles.inlineEditFieldLabel}>Ghi chú đơn:</Text>
+                      <TextInput
+                        style={styles.inlineNoteInput}
+                        value={editNote}
+                        onChangeText={setEditNote}
+                        placeholder="Nhập ghi chú (nếu có)..."
+                      />
+                    </View>
+
+                    <View style={styles.inlineEditSummaryBar}>
+                      <Text style={styles.inlineEditSummaryLabel}>TỔNG CỘNG MỚI:</Text>
+                      <Text style={styles.inlineEditSummaryValue}>
+                        {formatCurrency(
+                          editItems.reduce((sum, it) => {
+                            const q = parseFloat(String(it.quantity).replace(',', '.')) || 0;
+                            const p = parseFloat(String(it.price).replace(/[^0-9]/g, '')) || 0;
+                            return sum + Math.round(q * p);
+                          }, 0)
+                        )}
+                      </Text>
+                    </View>
+
+                    <TouchableOpacity
+                      style={[styles.inlineSaveBtn, editSaving && { opacity: 0.7 }]}
+                      onPress={handleSaveInlineEdit}
+                      disabled={editSaving}
+                      activeOpacity={0.8}
+                    >
+                      {editSaving ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.inlineSaveBtnText}>💾 LƯU THAY ĐỔI</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              ) : (
+                /* Bảng danh sách chi tiết các món thịt */
+                <ScrollView style={styles.dayDataScroll} showsVerticalScrollIndicator={true}>
                 {/* Header bảng */}
                 <View style={styles.dayDataTableHeader}>
                   <Text style={[styles.dayDataTh, styles.dayDataColName]}>TÊN HÀNG</Text>
@@ -1161,6 +1549,7 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
                 </View>
               </View>
             </ScrollView>
+              )}
           </View>
         )}
       </View>
@@ -1173,6 +1562,69 @@ const InvoiceImageViewerModal = forwardRef((props, ref) => {
         </View>
       </View>
     </SmoothModal>
+
+      {/* Pop-up nhập mã PIN Thu/Sửa nợ ĐỘC LẬP ở tầng cao nhất */}
+      {pinModalVisible && (
+        <View style={styles.pinOverlay}>
+          <View style={styles.pinSheet}>
+            <View style={styles.pinHeader}>
+              <Text style={styles.pinTitle}>🔐 NHẬP MÃ PIN THU / SỬA NỢ</Text>
+              <TouchableOpacity
+                style={styles.pinCloseBtn}
+                onPress={() => setPinModalVisible(false)}
+                disabled={pinLoading}
+              >
+                <Text style={styles.pinCloseBtnText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.pinDesc}>
+              Nhập mã PIN bảo mật để mở khóa chỉnh sửa trực tiếp hóa đơn này:
+            </Text>
+            <View style={styles.pinInputWrap}>
+              <TextInput
+                style={styles.pinInput}
+                value={pinValue}
+                onChangeText={(txt) => {
+                  setPinValue(txt);
+                  if (pinError) setPinError('');
+                }}
+                placeholder="Nhập mã PIN..."
+                secureTextEntry={!pinShow}
+                autoFocus={true}
+                onSubmitEditing={handleVerifyEditPin}
+              />
+              <TouchableOpacity
+                style={styles.pinEyeBtn}
+                onPress={() => setPinShow((prev) => !prev)}
+              >
+                <Text style={{ fontSize: 16 }}>{pinShow ? '🙈' : '👁️'}</Text>
+              </TouchableOpacity>
+            </View>
+            {pinError ? <Text style={styles.pinErrorText}>⚠️ {pinError}</Text> : null}
+            <View style={styles.pinBtnRow}>
+              <TouchableOpacity
+                style={styles.pinCancelBtn}
+                onPress={() => setPinModalVisible(false)}
+                disabled={pinLoading}
+              >
+                <Text style={styles.pinCancelBtnText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.pinConfirmBtn, pinLoading && { opacity: 0.7 }]}
+                onPress={handleVerifyEditPin}
+                disabled={pinLoading}
+              >
+                {pinLoading ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.pinConfirmBtnText}>Xác nhận & Sửa</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+    </>
   );
 });
 
@@ -1956,6 +2408,239 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 13,
     fontWeight: '600',
+  },
+  inlineEditList: {
+    padding: 12,
+    gap: 10,
+  },
+  inlineEditItemCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 10,
+    gap: 8,
+  },
+  inlineEditRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  inlineEditRemoveBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineEditRemoveBtnText: {
+    fontSize: 15,
+  },
+  inlineEditInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  inlineEditField: {
+    flex: 1,
+  },
+  inlineEditFieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 4,
+  },
+  inlineEditInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  inlineEditAmountCol: {
+    minWidth: 96,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingBottom: 6,
+  },
+  inlineEditRowTotal: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  inlineAddItemBtn: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#3B82F6',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 8,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  inlineAddItemBtnText: {
+    color: '#1D4ED8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  inlineNoteBox: {
+    marginTop: 2,
+  },
+  inlineNoteInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+  },
+  inlineEditSummaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  inlineEditSummaryLabel: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#991B1B',
+  },
+  inlineEditSummaryValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#DC2626',
+  },
+  inlineSaveBtn: {
+    backgroundColor: '#059669',
+    borderRadius: 10,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineSaveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  pinOverlay: {
+    position: Platform.OS === 'web' ? 'fixed' : 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    zIndex: 9999999,
+    elevation: 9999999,
+  },
+  pinSheet: {
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 22,
+  },
+  pinHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  pinTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  pinCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinCloseBtnText: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#475569',
+  },
+  pinDesc: {
+    fontSize: 13,
+    color: '#475569',
+    marginBottom: 12,
+  },
+  pinInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 12,
+  },
+  pinInput: {
+    flex: 1,
+    height: 44,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  pinEyeBtn: {
+    padding: 6,
+  },
+  pinErrorText: {
+    color: '#DC2626',
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 8,
+  },
+  pinBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  pinCancelBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinCancelBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  pinConfirmBtn: {
+    flex: 2,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#D97706',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinConfirmBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });
 

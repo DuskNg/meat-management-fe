@@ -1269,17 +1269,16 @@ export default function DashboardScreen() {
               <Text style={styles.addDebtBtnText}>📥 Nhập hàng</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.payBadDebtBtn, !hasDebt && styles.payBadDebtBtnDisabled]}
+              style={styles.payBadDebtBtn}
               onPress={() => {
                 setSelectedSupplier(item);
-                supplierPaymentModalRef.current?.open(item.debt || '', item);
+                supplierPaymentModalRef.current?.open(item.debt > 0 ? item.debt : '', item);
               }}
               activeOpacity={0.6}
-              disabled={!hasDebt}
             >
-              <Text style={[styles.payBadDebtBtnText, !hasDebt && styles.payBadDebtBtnTextDisabled]}>
-                💵 Trả tiền
-              </Text>
+                <Text style={styles.payBadDebtBtnText}>
+                  💵 Trả tiền
+                </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.deleteSupplierBtn}
@@ -1368,23 +1367,16 @@ export default function DashboardScreen() {
 
               {/* Nút trả tiền hàng */}
               <AnimatedPressable
-                style={[
-                  styles.payBadDebtBtn,
-                  !hasDebt && styles.payBadDebtBtnDisabled
-                ]}
+                style={styles.payBadDebtBtn}
                 onPress={() => {
                   setSelectedSupplier(item);
-                  supplierPaymentModalRef.current?.open(item.debt || '', item);
+                  supplierPaymentModalRef.current?.open(item.debt > 0 ? item.debt : '', item);
                 }}
                 activeOpacity={0.6}
-                disabled={!hasDebt}
               >
-                <Text style={[
-                  styles.payBadDebtBtnText,
-                  !hasDebt && styles.payBadDebtBtnTextDisabled
-                ]}>
-                  💵 Trả tiền
-                </Text>
+                  <Text style={styles.payBadDebtBtnText}>
+                    💵 Trả tiền
+                  </Text>
               </AnimatedPressable>
 
               {/* Nút xóa nhà cung cấp */}
