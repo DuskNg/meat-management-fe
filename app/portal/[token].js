@@ -558,6 +558,7 @@ export default function PortalScreen() {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [exportingImage, setExportingImage] = useState(false);
+  const [exportSplitCount, setExportSplitCount] = useState('1'); // Số ảnh muốn chia khi xuất công nợ (mặc định 1 = không chia)
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -1090,6 +1091,7 @@ export default function PortalScreen() {
       const presetObj = TIME_PRESETS.find((p) => p.key === timePreset);
       const presetLabel = presetObj ? presetObj.label : 'Tùy chọn';
 
+      const activeSplitCount = Math.max(1, parseInt(exportSplitCount, 10) || 1);
       const pageUrls = drawInvoicePages(
         targetData.sortedDays,
         targetData.totals,
@@ -1098,7 +1100,8 @@ export default function PortalScreen() {
         toDate,
         presetLabel,
         branchList,
-        isChainViewAll
+        isChainViewAll,
+        activeSplitCount
       );
 
       if (!pageUrls || pageUrls.length === 0) {
@@ -1184,6 +1187,7 @@ export default function PortalScreen() {
       const presetObj = TIME_PRESETS.find((p) => p.key === timePreset);
       const presetLabel = presetObj ? presetObj.label : 'Tùy chọn';
 
+      const activeSplitCount = Math.max(1, parseInt(exportSplitCount, 10) || 1);
       const pageUrls = drawInvoicePages(
         branchInvoiceData.sortedDays,
         branchInvoiceData.totals,
@@ -1192,7 +1196,8 @@ export default function PortalScreen() {
         toDate,
         presetLabel,
         [branch],
-        false // isChainViewAll = false (bảng kê xuất riêng cho 1 cơ sở)
+        false, // isChainViewAll = false (bảng kê xuất riêng cho 1 cơ sở)
+        activeSplitCount
       );
 
       if (!pageUrls || pageUrls.length === 0) {
@@ -1272,6 +1277,7 @@ export default function PortalScreen() {
         );
 
         if (branchInvoiceData?.sortedDays && branchInvoiceData.sortedDays.length > 0) {
+          const activeSplitCount = Math.max(1, parseInt(exportSplitCount, 10) || 1);
           const pageUrls = drawInvoicePages(
             branchInvoiceData.sortedDays,
             branchInvoiceData.totals,
@@ -1280,7 +1286,8 @@ export default function PortalScreen() {
             toDate,
             presetLabel,
             [branch],
-            false // isChainViewAll = false (bảng kê xuất riêng cho 1 cơ sở)
+            false, // isChainViewAll = false (bảng kê xuất riêng cho 1 cơ sở)
+            activeSplitCount
           );
 
           if (pageUrls && pageUrls.length > 0) {
@@ -2567,6 +2574,19 @@ export default function PortalScreen() {
 
                 {/* CÁC NÚT THAO TÁC CÔNG NỢ & XUẤT BẢNG KÊ */}
                 <View style={styles.actionButtonsRow}>
+                  {/* Ô tự nhập số ảnh muốn chia khi xuất công nợ (mặc định 1 = không chia) */}
+                  <View style={styles.splitCountBox}>
+                    <Text style={styles.splitCountLabel}>Chia</Text>
+                    <TextInput
+                      style={styles.splitCountInput}
+                      value={exportSplitCount}
+                      onChangeText={(txt) => setExportSplitCount(txt.replace(/[^0-9]/g, '').slice(0, 2))}
+                      keyboardType="numeric"
+                      placeholder="1"
+                      maxLength={2}
+                    />
+                    <Text style={styles.splitCountLabel}>ảnh</Text>
+                  </View>
 
                   <TouchableOpacity
                     style={styles.exportDebtBtn}
@@ -3405,6 +3425,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  splitCountBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    height: 36,
+    gap: 4,
+  },
+  splitCountLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  splitCountInput: {
+    width: 26,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+    paddingVertical: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: '#94A3B8',
   },
   portalDeliveryBtn: {
     backgroundColor: '#059669',

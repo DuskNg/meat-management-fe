@@ -1144,7 +1144,7 @@ const buildInvoiceRows = (
   };
 };
 
-// Helper vẽ 1 trang ảnh công nợ 1 cột độ nét cao 2x chuẩn hóa đơn kế toán (tối ưu xem trên điện thoại & Zalo)
+// Helper vẽ 1 trang ảnh công nợ độ nét cao 2x chuẩn hóa đơn kế toán
 const drawInvoiceSinglePage = (
   pageDays,
   {
@@ -1158,14 +1158,36 @@ const drawInvoiceSinglePage = (
     pageNo = 1,
     pageCount = 1,
     isSummaryPage = false,
+    allowTwoColumns = false,
   }
 ) => {
   if (typeof document === 'undefined') return null;
   const startX = 36;
   const colWidths = [74, 191, 63, 98, 134]; // Tổng chiều rộng 1 panel: 560px
   const panelWidth = colWidths.reduce((a, b) => a + b, 0);
-  // Luôn 1 cột để chữ to rõ nét trên điện thoại & không bị Zalo nén mờ
-  const canvasWidth = startX * 2 + panelWidth;
+  const panelGap = 16;
+  const isSplit = Boolean(allowTwoColumns && pageDays.length > 10);
+  const canvasWidth = isSplit ? (startX * 2 + panelWidth * 2 + panelGap) : (startX * 2 + panelWidth);
+
+  let leftDays = pageDays;
+  let rightDays = [];
+  if (isSplit) {
+    const totalEntries = pageDays.reduce((sum, d) => sum + d.entries.length, 0);
+    let bestK = 1;
+    let minDiff = Infinity;
+    let runningLeft = 0;
+    for (let k = 1; k < pageDays.length; k++) {
+      runningLeft += pageDays[k - 1].entries.length;
+      const runningRight = totalEntries - runningLeft;
+      const diff = Math.abs(runningLeft - runningRight);
+      if (diff < minDiff) {
+        minDiff = diff;
+        bestK = k;
+      }
+    }
+    leftDays = pageDays.slice(0, bestK);
+    rightDays = pageDays.slice(bestK);
+  }
 
   const rowHeight = 34;
   const tableHeaderHeight = 32;
@@ -1181,10 +1203,9 @@ const drawInvoiceSinglePage = (
     return Math.max(baseHeight, rowHeight);
   };
 
-  const tableContentHeight = Math.max(
-    pageDays.reduce((sum, d) => sum + getDayHeight(d), 0),
-    rowHeight
-  );
+  const leftHeight = leftDays.reduce((sum, d) => sum + getDayHeight(d), 0);
+  const rightHeight = rightDays.reduce((sum, d) => sum + getDayHeight(d), 0);
+  const tableContentHeight = Math.max(leftHeight, rightHeight, rowHeight);
 
   const paidDetails = totals.paidDetails || [];
   const extraPaidHeight = paidDetails.length > 0 ? (paidDetails.length * 18 + 6) : 0;
@@ -1483,11 +1504,14 @@ const drawInvoiceSinglePage = (
     return panelY;
   };
 
-  drawPanel(pageDays, startX);
+  drawPanel(leftDays, startX);
+  if (isSplit && rightDays.length > 0) {
+    drawPanel(rightDays, startX + panelWidth + panelGap);
+  }
 
   if (showSummary) {
   // Khối tổng kết
-  const summaryStartX = startX;
+  const summaryStartX = isSplit ? (startX + panelWidth + panelGap) : startX;
   let curSummaryY = summaryStartY;
   const summaryColLeft = 240;
 
@@ -1630,9 +1654,9 @@ const buildSummaryDaysForCover = (sortedDays = []) => {
   });
 };
 
-// Helper vẽ bộ ảnh công nợ thông minh 1 cột:
-// - <= 10 ngày: 1 ảnh duy nhất (chi tiết + tổng tiền)
-// - > 10 ngày: chia mỗi ảnh 10 ngày (tháng 30-31 ngày chia gọn 3 ảnh chi tiết), ảnh cuối cùng (ảnh thứ 4) là TỔNG KẾT TIỀN
+// Helper vẽ bộ ảnh công nợ theo đúng số ảnh người dùng chọn (mặc định 1 = không tự động chia):
+// - splitCount = 1: xuất 1 ảnh duy nhất (giữ bố cục chuẩn Portal)
+// - splitCount >= 2: chia đều các ngày theo số dòng thành đúng splitCount ảnh 1 cột, ảnh cuối cùng có khối tổng tiền
 const drawInvoicePages = (
   sortedDays = [],
   totals = {},
@@ -1641,14 +1665,16 @@ const drawInvoicePages = (
   toDateStr = '',
   timePresetLabel = '',
   branchList = [],
-  isChainViewAll = false
+  isChainViewAll = false,
+  splitCount = 1
 ) => {
   if (typeof document === 'undefined' || !sortedDays || sortedDays.length === 0) return [];
 
-  const DAYS_PER_PAGE = 10;
+  const parsedCount = parseInt(splitCount, 10);
+  const targetPages = Math.max(1, Math.min(sortedDays.length, isNaN(parsedCount) ? 1 : parsedCount));
 
-  // Trường hợp ít đơn (<= 10 ngày): xuất 1 ảnh 1 cột duy nhất gồm cả chi tiết & tổng tiền
-  if (sortedDays.length <= DAYS_PER_PAGE) {
+  // Mặc định 1 ảnh duy nhất (không tự động chia)
+  if (targetPages <= 1) {
     const singleUrl = drawInvoiceSinglePage(sortedDays, {
       totals,
       customerName,
@@ -1660,27 +1686,47 @@ const drawInvoicePages = (
       pageNo: 1,
       pageCount: 1,
       isSummaryPage: false,
+      allowTwoColumns: true,
     });
     return singleUrl ? [singleUrl] : [];
   }
 
-  // Chia các trang chi tiết: mỗi trang 10 ngày (riêng 21-31 ngày gom gọn đúng 3 ảnh chi tiết để ảnh thứ 4 là tổng tiền)
-  const detailPages = [];
-  if (sortedDays.length > 20 && sortedDays.length <= 31) {
-    detailPages.push(sortedDays.slice(0, 10));
-    detailPages.push(sortedDays.slice(10, 20));
-    detailPages.push(sortedDays.slice(20));
-  } else {
-    for (let i = 0; i < sortedDays.length; i += DAYS_PER_PAGE) {
-      detailPages.push(sortedDays.slice(i, i + DAYS_PER_PAGE));
+  // Chia đều các ngày vào đúng targetPages ảnh dựa theo tổng số dòng để mỗi ảnh cân đối
+  const totalRows = sortedDays.reduce((sum, d) => sum + (d.entries?.length || 1), 0);
+  const pages = [];
+  let cursor = 0;
+
+  for (let p = 0; p < targetPages; p++) {
+    const remainingPages = targetPages - p;
+    const remainingDays = sortedDays.length - cursor;
+    if (remainingPages === 1) {
+      pages.push(sortedDays.slice(cursor));
+      break;
     }
+
+    const remainingRows = sortedDays.slice(cursor).reduce((sum, d) => sum + (d.entries?.length || 1), 0);
+    const targetRowsThisPage = remainingRows / remainingPages;
+    const maxTake = remainingDays - (remainingPages - 1); // Chừa ít nhất 1 ngày cho mỗi trang sau
+
+    let take = 1;
+    let accRows = sortedDays[cursor].entries?.length || 1;
+    while (take < maxTake) {
+      const nextRows = sortedDays[cursor + take].entries?.length || 1;
+      if (Math.abs(accRows + nextRows - targetRowsThisPage) <= Math.abs(accRows - targetRowsThisPage)) {
+        accRows += nextRows;
+        take += 1;
+      } else {
+        break;
+      }
+    }
+
+    pages.push(sortedDays.slice(cursor, cursor + take));
+    cursor += take;
   }
 
-  const totalOutPages = detailPages.length + 1; // Các ảnh chi tiết + ảnh cuối cùng là Tổng tiền
   const urls = [];
-
-  // Các ảnh chi tiết (mỗi ảnh ~10 ngày, chưa hiện khối tổng tiền)
-  detailPages.forEach((pDays, idx) => {
+  pages.forEach((pDays, idx) => {
+    const isLast = idx === pages.length - 1;
     const pageUrl = drawInvoiceSinglePage(pDays, {
       totals,
       customerName,
@@ -1688,40 +1734,25 @@ const drawInvoicePages = (
       toDateStr,
       timePresetLabel,
       branchList,
-      showSummary: false,
+      showSummary: isLast,
       pageNo: idx + 1,
-      pageCount: totalOutPages,
+      pageCount: pages.length,
       isSummaryPage: false,
+      allowTwoColumns: false,
     });
     if (pageUrl) urls.push(pageUrl);
   });
-
-  // Ảnh cuối cùng (Ảnh thứ 4 với tháng 30-31 ngày): Bảng tóm tắt từng ngày + Khối TỔNG TIỀN
-  const summaryDays = buildSummaryDaysForCover(sortedDays);
-  const summaryUrl = drawInvoiceSinglePage(summaryDays, {
-    totals,
-    customerName,
-    fromDateStr,
-    toDateStr,
-    timePresetLabel,
-    branchList,
-    showSummary: true,
-    pageNo: totalOutPages,
-    pageCount: totalOutPages,
-    isSummaryPage: true,
-  });
-  if (summaryUrl) urls.push(summaryUrl);
 
   return urls;
 };
 
 // Giữ tương thích ngược cho các nơi chỉ lấy 1 ảnh đầu tiên
-const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', toDateStr = '', timePresetLabel = '', branchList = [], isChainViewAll = false) => {
-  const pages = drawInvoicePages(sortedDays, totals, customerName, fromDateStr, toDateStr, timePresetLabel, branchList, isChainViewAll);
+const drawInvoiceCanvas = (sortedDays, totals, customerName, fromDateStr = '', toDateStr = '', timePresetLabel = '', branchList = [], isChainViewAll = false, splitCount = 1) => {
+  const pages = drawInvoicePages(sortedDays, totals, customerName, fromDateStr, toDateStr, timePresetLabel, branchList, isChainViewAll, splitCount);
   return pages[0] || null;
 };
 
-// Helper tổng hợp 1 bước: chuẩn hóa dữ liệu + vẽ bộ ảnh công nợ thông minh chuẩn Portal (trả về imageUrls + dataUrl)
+// Helper tổng hợp 1 bước: chuẩn hóa dữ liệu + vẽ bộ ảnh công nợ theo số ảnh tự chọn (mặc định 1 ảnh)
 export const generatePortalStyleDebtImage = ({
   transactions = [],
   payments = [],
@@ -1732,6 +1763,7 @@ export const generatePortalStyleDebtImage = ({
   timePresetLabel = '',
   branchList = [],
   isChainViewAll = false,
+  splitCount = 1,
 }) => {
   const custDebt = customer?.debt ?? null;
   const roundQty1Decimal = Boolean(customer?.roundQty1Decimal);
@@ -1759,7 +1791,8 @@ export const generatePortalStyleDebtImage = ({
     toDateStr,
     timePresetLabel,
     activeBranches,
-    isChainViewAll
+    isChainViewAll,
+    splitCount
   );
   return { dataUrl: imageUrls[0] || null, imageUrls, invoiceData };
 };

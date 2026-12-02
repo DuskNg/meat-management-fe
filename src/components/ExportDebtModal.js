@@ -756,6 +756,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
   const [generating, setGenerating] = useState(false);
   const [imageUri, setImageUri] = useState(null); // Ảnh trang đầu (dùng cho kiểm tra có ảnh hay chưa)
   const [imageUris, setImageUris] = useState([]); // Toàn bộ các trang ảnh công nợ (1 ảnh hoặc nhiều trang)
+  const [splitImageCount, setSplitImageCount] = useState('1'); // Số ảnh muốn chia (mặc định 1 = không chia)
   const [transactions, setTransactions] = useState([]);
   const [payments, setPayments] = useState([]);
   const [error, setError] = useState('');
@@ -944,7 +945,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
   };
 
   // 3. Tạo file ảnh công nợ dạng bảng kẻ chi tiết gọn gàng, trực quan chuẩn Excel (như mẫu thực tế)
-  const generateDebtImage = (transList, payList, cust, customFromDate, customToDate) => {
+  const generateDebtImage = (transList, payList, cust, customFromDate, customToDate, customSplitCount) => {
     if (Platform.OS !== 'web') {
       return; // Không vẽ trên môi trường Native để tránh lỗi Canvas
     }
@@ -953,6 +954,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
 
     const activeFrom = customFromDate !== undefined ? customFromDate : fromDate;
     const activeTo = customToDate !== undefined ? customToDate : toDate;
+    const activeSplit = Math.max(1, parseInt(customSplitCount !== undefined ? customSplitCount : splitImageCount, 10) || 1);
 
     setGenerating(true);
     setImageUri(null); // Reset ảnh cũ trong khi vẽ ảnh mới
@@ -980,7 +982,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
       setMonthlyMeatSummary(meatSummary);
       setIsExportMonth(Boolean(meatSummary.items && meatSummary.items.length > 0));
 
-      // Dùng chung 1 nguồn vẽ ảnh công nợ thông minh 1 cột chuẩn sắc nét của Portal
+      // Dùng chung 1 nguồn vẽ ảnh công nợ theo số ảnh người dùng nhập (mặc định 1)
       const { imageUrls, dataUrl } = generatePortalStyleDebtImage({
         transactions: transList || [],
         payments: payList || [],
@@ -988,6 +990,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
         fromDateStr: activeFrom,
         toDateStr: activeTo,
         sortOrder: 'asc',
+        splitCount: activeSplit,
       });
 
       if (!imageUrls || imageUrls.length === 0) {
@@ -1936,7 +1939,28 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                   {imageUri && !generating && (
                     <View style={styles.previewBox}>
                       <View style={styles.previewHeaderRow}>
-                        <Text style={styles.sectionLabelInline}>Bảng ảnh xem trước:</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <Text style={styles.sectionLabelInline}>Bảng ảnh xem trước:</Text>
+                          {/* Ô nhập số ảnh muốn chia (mặc định 1 = không chia) */}
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>Chia:</Text>
+                            <TextInput
+                              style={{ width: 32, textAlign: 'center', fontSize: 13, fontWeight: '800', color: '#0F172A', paddingVertical: 1, borderBottomWidth: 1, borderBottomColor: '#94A3B8' }}
+                              value={splitImageCount}
+                              onChangeText={(txt) => {
+                                const cleaned = txt.replace(/[^0-9]/g, '').slice(0, 2);
+                                setSplitImageCount(cleaned);
+                                const num = parseInt(cleaned, 10);
+                                if (!isNaN(num) && num >= 1 && customer) {
+                                  generateDebtImage(transactions, payments, customer, fromDate, toDate, num);
+                                }
+                              }}
+                              keyboardType="numeric"
+                              placeholder="1"
+                            />
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>ảnh</Text>
+                          </View>
+                        </View>
                         <View style={styles.inlineButtonsGroup}>
                           <TouchableOpacity
                             style={styles.previewZoomButtonInline}
