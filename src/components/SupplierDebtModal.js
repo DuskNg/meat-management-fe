@@ -15,6 +15,7 @@ import MoneyInput from './MoneyInput';
 import DatePickerInput from './DatePickerInput';
 import CustomSelect from './CustomSelect';
 import SmoothModal from './SmoothModal';
+import PopupModal from './PopupModal';
 import { api, resolveMediaUrl } from '../api/client';
 import { COLORS, FONTS, SHADOWS } from '../theme';
 import { showGlobalToast } from '../store/toastStore';
@@ -92,8 +93,41 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
   // Quản lý zIndex dropdown chọn thịt
   const [activeSelectRowId, setActiveSelectRowId] = useState(null);
 
+  // Hồ sơ thói quen tự học của các NCC & gợi ý chuyển nhanh NCC nếu phát hiện bất thường
+  const [behaviorProfiles, setBehaviorProfiles] = useState([]);
+  const [suggestedSupplier, setSuggestedSupplier] = useState(null);
+
   const fileInputRef = useRef(null);
+  const popupRef = useRef(null);
   const isSubmittingRef = useRef(false);
+
+  // Hồ sơ thói quen của NCC đang chọn
+  const currentBehaviorProfile = useMemo(() => {
+    const activeId = (currentSupplier || supplier)?.id;
+    if (!activeId || !Array.isArray(behaviorProfiles)) return null;
+    return behaviorProfiles.find((p) => p.supplierId === activeId) || null;
+  }, [behaviorProfiles, currentSupplier, supplier]);
+
+  // Tải hồ sơ hành vi tự học của toàn bộ NCC & tự động chuyển tab nhập phù hợp thói quen
+  const fetchBehaviorProfiles = async (targetSupplierId) => {
+    try {
+      const res = await api.get('/suppliers/behavior-profiles');
+      if (res.data?.success && Array.isArray(res.data?.data)) {
+        const list = res.data.data;
+        setBehaviorProfiles(list);
+        const matched = list.find((p) => p.supplierId === targetSupplierId);
+        if (matched && matched.hasEnoughHistory) {
+          if (matched.preferredMode === 'DETAILED') {
+            setOrderMode('detail');
+          } else if (matched.preferredMode === 'QUICK') {
+            setOrderMode('quick');
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Lỗi tải hồ sơ hành vi NCC:', err);
+    }
+  };
 
   // Đồng bộ nhà cung cấp khi prop supplier thay đổi
   useEffect(() => {
@@ -140,7 +174,10 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
       setMediaList([]);
       setNote('');
       setError('');
-      fetchProducts(targetSupplier?.id || supplier?.id);
+      setSuggestedSupplier(null);
+      const targetId = targetSupplier?.id || supplier?.id;
+      fetchProducts(targetId);
+      fetchBehaviorProfiles(targetId);
     },
     close: () => {
       setVisible(false);
@@ -300,8 +337,8 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
   // Tổng nợ cuối cùng cần ghi nhận
   const finalTotalAmount = orderMode === 'detail' ? detailTotalAmount : amountVND;
 
-  // ─── XỬ LÝ LƯU GIAO DỊCH ───
-  const handleSubmit = async () => {
+  // ─── XỬ LÝ LƯU GIAO DỊCH (CÓ 5 LỚP CẢNH BÁO BẤT THƯỜNG TRƯỚC KHI LƯU) ───
+  const handleSubmit = async (skipAnomalyCheck = false) => {
     if (loading || isSubmittingRef.current) return;
 
     if (!finalTotalAmount || finalTotalAmount <= 0) {
@@ -327,6 +364,64 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
     if (!activeSupplier?.id) {
       setError('Không tìm thấy thông tin nhà cung cấp.');
       return;
+    }
+
+    // Chuẩn bị payload danh sách món chi tiết
+    let payloadItems = null;
+    if (orderMode === 'detail') {
+      payloadItems = items
+        .filter((it) => it.productName && it.productName.trim())
+        .map((it) => ({
+          productId: it.productId || null,
+          productName: it.productName.trim(),
+          quantity: parseDecimalNumber(it.quantity),
+          price: parseFloat(it.price) || 0,
+          unit: it.unit || 'kg',
+          amount: parseFloat(it.amount) || 0,
+        }));
+    }
+
+    // BƯỚC 0: Kiểm tra hành vi bất thường trước khi lưu (5 lớp bảo vệ chống nhập nhầm NCC)
+    if (!skipAnomalyCheck) {
+      try {
+        setLoading(true);
+        const checkRes = await api.post('/suppliers/transactions/check-anomaly', {
+          supplierId: activeSupplier.id,
+          totalAmount: finalTotalAmount,
+          date: isoDate,
+          items: payloadItems,
+          mode: orderMode === 'detail' ? 'DETAILED' : 'QUICK',
+          note: note.trim() || null,
+        });
+        const checkData = checkRes.data?.data;
+        if (checkRes.data?.success && checkData?.hasAnomaly && Array.isArray(checkData.warnings) && checkData.warnings.length > 0) {
+          setLoading(false);
+          if (checkData.suggestedSupplier) {
+            setSuggestedSupplier(checkData.suggestedSupplier);
+          } else {
+            setSuggestedSupplier(null);
+          }
+          const warningBullets = checkData.warnings.map((w) => `• ${w.message}`).join('\n');
+          const suggestionLine = checkData.suggestedSupplier
+            ? `\n\n👉 Gợi ý: Đơn này rất giống thói quen của NCC "${checkData.suggestedSupplier.supplierName}" (${checkData.suggestedSupplier.reason}). Bạn có thể bấm "Quay lại kiểm tra" để chuyển nhanh 1 chạm sang "${checkData.suggestedSupplier.supplierName}".`
+            : '';
+
+          popupRef.current?.show({
+            type: 'confirm',
+            title: '⚠️ CẢNH BÁO BẤT THƯỜNG NCC',
+            message: `Phát hiện dấu hiệu nghi ngờ khi nhập cho "${activeSupplier.name}":\n\n${warningBullets}${suggestionLine}`,
+            confirmText: `Vẫn lưu cho ${activeSupplier.name}`,
+            cancelText: 'Quay lại kiểm tra',
+            onConfirm: () => handleSubmit(true),
+          });
+          return;
+        }
+      } catch (checkErr) {
+        // Không chặn lưu nếu API kiểm tra tạm gián đoạn mạng
+        console.warn('Bỏ qua lỗi kiểm tra bất thường NCC:', checkErr?.message);
+      } finally {
+        setLoading(false);
+      }
     }
 
     setError('');
@@ -363,22 +458,7 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
         setUploadingMedia(false);
       }
 
-      // 2. Chuẩn bị payload danh sách món chi tiết
-      let payloadItems = null;
-      if (orderMode === 'detail') {
-        payloadItems = items
-          .filter((it) => it.productName && it.productName.trim())
-          .map((it) => ({
-            productId: it.productId || null,
-            productName: it.productName.trim(),
-            quantity: parseDecimalNumber(it.quantity),
-            price: parseFloat(it.price) || 0,
-            unit: it.unit || 'kg',
-            amount: parseFloat(it.amount) || 0,
-          }));
-      }
-
-      // 3. Gửi API ghi nhận đơn nhập hàng nợ
+      // 2. Gửi API ghi nhận đơn nhập hàng nợ
       const response = await api.post('/suppliers/transactions', {
         supplierId: activeSupplier.id,
         totalAmount: finalTotalAmount,
@@ -390,6 +470,7 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
 
       if (response.data.success) {
         showGlobalToast(`Đã ghi nhận nhập hàng từ ${activeSupplier.name}: +${formatCurrency(finalTotalAmount)}đ`, 'success');
+        setSuggestedSupplier(null);
         setVisible(false);
         if (onRefresh) onRefresh();
       } else {
@@ -404,13 +485,49 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
     }
   };
 
+  // Chuyển nhanh 1 chạm sang NCC được hệ thống gợi ý khi phát hiện khả năng chọn nhầm
+  const handleSwitchToSuggestedSupplier = () => {
+    if (!suggestedSupplier?.supplierId) return;
+    const nextSup = {
+      id: suggestedSupplier.supplierId,
+      name: suggestedSupplier.supplierName,
+    };
+    setCurrentSupplier(nextSup);
+    setSuggestedSupplier(null);
+    fetchProducts(nextSup.id);
+    showGlobalToast(`Đã chuyển nhanh sang NCC "${nextSup.name}". Bạn kiểm tra lại rồi bấm lưu nhé!`, 'info');
+  };
+
   return (
+    <>
     <SmoothModal visible={visible} onClose={() => setVisible(false)}>
       <View style={styles.modalView}>
         <Text style={styles.modalTitle}>📥 GHI NHẬN NHẬP HÀNG (GHI NỢ)</Text>
         <Text style={styles.supplierName}>
           Nhà cung cấp: <Text style={{ fontWeight: 'bold', color: COLORS.text }}>{currentSupplier?.name || supplier?.name || ''}</Text>
         </Text>
+
+        {/* Dòng tóm tắt thói quen tự học của NCC để nhìn lướt biết ngay chọn đúng hay nhầm */}
+        {currentBehaviorProfile?.summaryText ? (
+          <View style={styles.habitSummaryBar}>
+            <Text style={styles.habitSummaryText}>
+              💡 Thói quen: {currentBehaviorProfile.summaryText}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Nút chuyển nhanh 1 chạm sang NCC gợi ý khi hệ thống phát hiện nghi ngờ chọn nhầm */}
+        {suggestedSupplier ? (
+          <TouchableOpacity
+            style={styles.suggestedSwitchBanner}
+            onPress={handleSwitchToSuggestedSupplier}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.suggestedSwitchText}>
+              🔄 Chuyển nhanh sang NCC &quot;{suggestedSupplier.supplierName}&quot; ({suggestedSupplier.reason})
+            </Text>
+          </TouchableOpacity>
+        ) : null}
 
         {error ? <Text style={styles.errorText}>⚠️ {error}</Text> : null}
 
@@ -678,7 +795,7 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
 
             <TouchableOpacity
               style={[styles.button, styles.submitButton, (loading || uploadingMedia) && { opacity: 0.7 }]}
-              onPress={handleSubmit}
+              onPress={() => handleSubmit(false)}
               disabled={loading || uploadingMedia}
             >
               {loading || uploadingMedia ? (
@@ -696,6 +813,10 @@ const SupplierDebtModal = forwardRef(({ supplier, onRefresh }, ref) => {
         </View>
       </View>
     </SmoothModal>
+
+    {/* Popup cảnh báo bất thường NCC đặt độc lập ngoài SmoothModal ở tầng cao nhất */}
+    <PopupModal ref={popupRef} />
+    </>
   );
 });
 
@@ -722,7 +843,37 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: '#64748B',
     textAlign: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
+  },
+  habitSummaryBar: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 8,
+  },
+  habitSummaryText: {
+    fontSize: 12,
+    color: '#1E40AF',
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  suggestedSwitchBanner: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  suggestedSwitchText: {
+    fontSize: 12.5,
+    color: '#92400E',
+    fontWeight: '700',
+    textAlign: 'center',
   },
   errorText: {
     color: COLORS.dangerDark,

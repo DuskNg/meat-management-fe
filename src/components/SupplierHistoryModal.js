@@ -9,6 +9,7 @@ import {
   ScrollView,
   ActivityIndicator,
   TouchableOpacity,
+  useWindowDimensions,
 } from 'react-native';
 import { api } from '../api/client';
 import { COLORS, FONTS, SHADOWS } from '../theme';
@@ -68,7 +69,10 @@ const getMonthRange = (monthStr) => {
 
 // Modal xem lịch sử dòng công nợ của nhà cung cấp kèm sửa/xóa giao dịch
 const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
+  const { width: screenWidth } = useWindowDimensions();
+  const isMobile = screenWidth < 768;
   const [visible, setVisible] = useState(false);
+  const [showFilters, setShowFilters] = useState(false); // Thu gọn bộ lọc trên Mobile để dành tối đa không gian cho danh sách giao dịch
   const [currentSupplier, setCurrentSupplier] = useState(supplier);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -877,42 +881,95 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
     }
   };
 
+  const hasActiveTimeFilter = Boolean(fromDate || toDate || selectedFilter !== 'ALL');
+  const activeTimeLabel = useMemo(() => {
+    if (fromDate && toDate) return `${fromDate.slice(0, 5)}–${toDate.slice(0, 5)}`;
+    if (fromDate) return `Từ ${fromDate.slice(0, 5)}`;
+    if (toDate) return `Đến ${toDate.slice(0, 5)}`;
+    if (selectedFilter && selectedFilter !== 'ALL') {
+      return selectedFilterOption?.name || 'Đang lọc';
+    }
+    return '';
+  }, [fromDate, toDate, selectedFilter, selectedFilterOption]);
+
   return (
     <>
       <SmoothModal visible={visible} onClose={() => setVisible(false)}>
-        <View style={styles.modalView}>
-          <View style={styles.historyModalHeaderRow}>
+        <View style={[styles.modalView, isMobile && styles.modalViewMobile]}>
+          {/* Header siêu gọn 1 dòng trên Mobile */}
+          <View style={[styles.historyModalHeaderRow, isMobile && styles.historyModalHeaderRowMobile]}>
             <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
-              <Text style={styles.modalTitle}>👁️ LỊCH SỬ GIAO DỊCH</Text>
-              <Text style={styles.supplierName} numberOfLines={1}>
-                Nhà cung cấp: {currentSupplier?.name || supplier?.name || ''}
-              </Text>
+              {isMobile ? (
+                <Text style={styles.modalTitleMobile} numberOfLines={1}>
+                  👁️ LỊCH SỬ • <Text style={{ color: '#0284C7' }}>{currentSupplier?.name || supplier?.name || ''}</Text>
+                </Text>
+              ) : (
+                <>
+                  <Text style={styles.modalTitle}>👁️ LỊCH SỬ GIAO DỊCH</Text>
+                  <Text style={styles.supplierName} numberOfLines={1}>
+                    Nhà cung cấp: {currentSupplier?.name || supplier?.name || ''}
+                  </Text>
+                </>
+              )}
             </View>
             <TouchableOpacity
-              style={styles.btnDeleteSupplierHeader}
+              style={[styles.btnDeleteSupplierHeader, isMobile && styles.btnDeleteSupplierHeaderMobile]}
               onPress={confirmDeleteSupplierFromHistory}
               activeOpacity={0.7}
             >
-              <Text style={styles.btnDeleteSupplierHeaderText}>🗑️ Xóa NCC</Text>
+              <Text style={styles.btnDeleteSupplierHeaderText}>{isMobile ? '🗑️ Xóa' : '🗑️ Xóa NCC'}</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Thanh lọc tháng và nút xuất ảnh */}
-          <View style={[styles.filterBar, { zIndex: selectContainerZIndex }]}>
-            <View style={styles.selectWrapper}>
-              <CustomSelect
-                options={filterOptions}
-                value={selectedFilterOption}
-                placeholder="Lọc thời gian..."
-                onSelect={handleSelectFilterOption}
-                renderSelected={(m) => m?.name || ''}
-                zIndex={999999}
-                onOpenChange={(isOpen) => setSelectContainerZIndex(isOpen ? 999999 : 10)}
+          {/* Thanh công cụ 1 dòng duy nhất: Tìm số tiền + Nút mở/đóng Bộ lọc (Mobile) + Xuất ảnh */}
+          <View style={styles.topCompactToolbar}>
+            <View style={styles.amountSearchBarInline}>
+              <Text style={styles.amountSearchIcon}>🔍</Text>
+              <TextInput
+                style={styles.amountSearchInput}
+                value={amountSearch}
+                onChangeText={setAmountSearch}
+                placeholder={isMobile ? 'Tìm tiền (5tr, 500k)...' : 'Tìm số tiền (VD: 5000000, 5.000.000, 5tr, 500k)...'}
+                placeholderTextColor="#94A3B8"
+                keyboardType="default"
               />
+              {amountSearch.trim().length > 0 && (
+                <View style={styles.amountSearchRight}>
+                  <Text style={styles.amountSearchCount}>{filteredHistory.length}</Text>
+                  <TouchableOpacity
+                    style={styles.amountSearchClearBtn}
+                    onPress={() => setAmountSearch('')}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.amountSearchClearText}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
+            {isMobile && (
+              <TouchableOpacity
+                style={[
+                  styles.filterToggleBtn,
+                  (showFilters || hasActiveTimeFilter) && styles.filterToggleBtnActive,
+                ]}
+                onPress={() => setShowFilters((prev) => !prev)}
+                activeOpacity={0.75}
+              >
+                <Text
+                  style={[
+                    styles.filterToggleBtnText,
+                    (showFilters || hasActiveTimeFilter) && styles.filterToggleBtnTextActive,
+                  ]}
+                  numberOfLines={1}
+                >
+                  ⚙️ {hasActiveTimeFilter && !showFilters ? activeTimeLabel : (showFilters ? 'Ẩn lọc' : 'Lọc')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
-              style={[styles.exportBtn, exporting && styles.exportBtnDisabled]}
+              style={[styles.exportBtnCompact, exporting && styles.exportBtnDisabled]}
               onPress={handleExportFilteredImage}
               activeOpacity={0.7}
               disabled={exporting}
@@ -920,119 +977,109 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               {exporting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.exportBtnText}>🖼️ Xuất ảnh</Text>
+                <Text style={styles.exportBtnText}>{isMobile ? '🖼️ Xuất' : '🖼️ Xuất ảnh'}</Text>
               )}
             </TouchableOpacity>
           </View>
 
-          {/* Dải nút chọn nhanh khoảng thời gian (cuộn ngang 1 dòng gọn) */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.quickRangeScroll}
-            contentContainerStyle={styles.quickRangeContent}
-          >
-            {[
-              { key: 'TODAY', label: 'Hôm nay' },
-              { key: '7_DAYS', label: '7 ngày qua' },
-              { key: 'THIS_MONTH', label: 'Tháng này' },
-              { key: 'LAST_MONTH', label: 'Tháng trước' },
-              { key: 'FIRST_HALF', label: '1 - 15' },
-              { key: 'SECOND_HALF', label: '16 - hết tháng' },
-            ].map((chip) => (
-              <TouchableOpacity
-                key={chip.key}
-                style={[
-                  styles.quickRangeChip,
-                  selectedFilter === chip.key && styles.quickRangeChipActive,
-                ]}
-                onPress={() => handleQuickRangePreset(chip.key)}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.quickRangeChipText,
-                    selectedFilter === chip.key && styles.quickRangeChipTextActive,
-                  ]}
-                >
-                  {chip.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          {/* Thanh chọn khoảng ngày từ ngày ➔ đến ngày */}
-          <View style={styles.dateRangeBar}>
-            <View style={styles.dateCol}>
-              <Text style={styles.dateSubLabel}>Từ ngày</Text>
-              <DatePickerInput
-                value={fromDate}
-                onChange={handleFromDateChange}
-                placeholder="Từ ngày"
-                allowFuture={true}
-                compact={true}
-                dense={true}
-                showIcon={true}
-                style={styles.compactDatePicker}
-              />
-            </View>
-
-            <View style={styles.dateArrowWrap}>
-              <Text style={styles.dateArrowText}>➔</Text>
-            </View>
-
-            <View style={styles.dateCol}>
-              <Text style={styles.dateSubLabel}>Đến ngày</Text>
-              <DatePickerInput
-                value={toDate}
-                onChange={handleToDateChange}
-                placeholder="Đến ngày"
-                allowFuture={true}
-                compact={true}
-                dense={true}
-                showIcon={true}
-                style={styles.compactDatePicker}
-              />
-            </View>
-
-            {(fromDate || toDate || selectedFilter !== 'ALL') ? (
-              <TouchableOpacity
-                style={styles.clearDateFilterBtn}
-                onPress={handleClearDateFilter}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.clearDateFilterBtnText}>✕ Xóa</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-
-          {/* Thanh tìm kiếm nhanh theo số tiền giao dịch */}
-          <View style={styles.amountSearchBar}>
-            <Text style={styles.amountSearchIcon}>🔍</Text>
-            <TextInput
-              style={styles.amountSearchInput}
-              value={amountSearch}
-              onChangeText={setAmountSearch}
-              placeholder="Tìm số tiền (VD: 5000000, 5.000.000, 5tr, 500k)..."
-              placeholderTextColor="#94A3B8"
-              keyboardType="default"
-            />
-            {amountSearch.trim().length > 0 && (
-              <View style={styles.amountSearchRight}>
-                <Text style={styles.amountSearchCount}>{filteredHistory.length} GD</Text>
-                <TouchableOpacity
-                  style={styles.amountSearchClearBtn}
-                  onPress={() => setAmountSearch('')}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.amountSearchClearText}>✕</Text>
-                </TouchableOpacity>
+          {/* Khối Bộ lọc thời gian (Mặc định thu gọn trên Mobile, mở khi bấm "Lọc"; luôn hiện trên PC) */}
+          {(!isMobile || showFilters) && (
+            <View style={[styles.collapsibleFilterCard, { zIndex: selectContainerZIndex }]}>
+              <View style={[styles.filterBar, { zIndex: selectContainerZIndex, marginBottom: 6 }]}>
+                <View style={styles.selectWrapper}>
+                  <CustomSelect
+                    options={filterOptions}
+                    value={selectedFilterOption}
+                    placeholder="Lọc thời gian..."
+                    compact={true}
+                    onSelect={handleSelectFilterOption}
+                    renderSelected={(m) => m?.name || ''}
+                    zIndex={999999}
+                    onOpenChange={(isOpen) => setSelectContainerZIndex(isOpen ? 999999 : 10)}
+                  />
+                </View>
+                {hasActiveTimeFilter ? (
+                  <TouchableOpacity
+                    style={styles.clearDateFilterPill}
+                    onPress={handleClearDateFilter}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.clearDateFilterBtnText}>✕ Đặt lại</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
-            )}
-          </View>
 
-          {/* Thanh thống kê nhanh theo tháng đang lọc (bấm vào từng thẻ để lọc nhanh) */}
-          <View style={styles.summaryBar}>
+              {/* Dải nút chọn nhanh khoảng thời gian (cuộn ngang 1 dòng, cố định chiều cao không bao giờ bị cắt) */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.quickRangeScroll}
+                contentContainerStyle={styles.quickRangeContent}
+              >
+                {[
+                  { key: 'TODAY', label: 'Hôm nay' },
+                  { key: '7_DAYS', label: '7 ngày qua' },
+                  { key: 'THIS_MONTH', label: 'Tháng này' },
+                  { key: 'LAST_MONTH', label: 'Tháng trước' },
+                  { key: 'FIRST_HALF', label: '1 - 15' },
+                  { key: 'SECOND_HALF', label: '16 - hết tháng' },
+                ].map((chip) => (
+                  <TouchableOpacity
+                    key={chip.key}
+                    style={[
+                      styles.quickRangeChip,
+                      selectedFilter === chip.key && styles.quickRangeChipActive,
+                    ]}
+                    onPress={() => handleQuickRangePreset(chip.key)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.quickRangeChipText,
+                        selectedFilter === chip.key && styles.quickRangeChipTextActive,
+                      ]}
+                    >
+                      {chip.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {/* Thanh chọn khoảng ngày từ ngày ➔ đến ngày */}
+              <View style={styles.dateRangeBarCompact}>
+                <View style={styles.dateCol}>
+                  <DatePickerInput
+                    value={fromDate}
+                    onChange={handleFromDateChange}
+                    placeholder="Từ ngày"
+                    allowFuture={true}
+                    compact={true}
+                    dense={true}
+                    showIcon={true}
+                    style={styles.compactDatePicker}
+                  />
+                </View>
+
+                <Text style={styles.dateArrowText}>➔</Text>
+
+                <View style={styles.dateCol}>
+                  <DatePickerInput
+                    value={toDate}
+                    onChange={handleToDateChange}
+                    placeholder="Đến ngày"
+                    allowFuture={true}
+                    compact={true}
+                    dense={true}
+                    showIcon={true}
+                    style={styles.compactDatePicker}
+                  />
+                </View>
+              </View>
+            </View>
+          )}
+
+          {/* Thanh thống kê nhanh tinh gọn (1 dòng, bấm vào từng ô để lọc) */}
+          <View style={[styles.summaryBar, isMobile && styles.summaryBarMobile]}>
             <TouchableOpacity
               style={[
                 styles.summaryItem,
@@ -1042,11 +1089,12 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               onPress={() => setTypeFilter((prev) => (prev === 'DEBT' ? 'ALL' : 'DEBT'))}
               activeOpacity={0.7}
             >
-              <Text style={[styles.summaryLabel, typeFilter === 'DEBT' && styles.summaryLabelActiveDebt]}>
-                Tiền hàng nhập (+)
+              <Text style={[styles.summaryLabel, isMobile && styles.summaryLabelMobile, typeFilter === 'DEBT' && styles.summaryLabelActiveDebt]}>
+                {isMobile ? 'Nhập (+)' : 'Tiền hàng nhập (+)'}
               </Text>
-              <Text style={styles.summaryValueDebt}>+{formatCurrency(totalDebt)}</Text>
-              {typeFilter === 'DEBT' && <Text style={styles.summaryItemBadgeDebt}>● Đang lọc</Text>}
+              <Text style={[styles.summaryValueDebt, isMobile && styles.summaryValueMobile]} numberOfLines={1}>
+                +{formatCurrency(totalDebt)}
+              </Text>
             </TouchableOpacity>
 
             <View style={styles.summaryDivider} />
@@ -1060,11 +1108,12 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               onPress={() => setTypeFilter((prev) => (prev === 'PAYMENT' ? 'ALL' : 'PAYMENT'))}
               activeOpacity={0.7}
             >
-              <Text style={[styles.summaryLabel, typeFilter === 'PAYMENT' && styles.summaryLabelActivePayment]}>
+              <Text style={[styles.summaryLabel, isMobile && styles.summaryLabelMobile, typeFilter === 'PAYMENT' && styles.summaryLabelActivePayment]}>
                 Đã trả (-)
               </Text>
-              <Text style={styles.summaryValuePayment}>-{formatCurrency(totalPayment)}</Text>
-              {typeFilter === 'PAYMENT' && <Text style={styles.summaryItemBadgePayment}>● Đang lọc</Text>}
+              <Text style={[styles.summaryValuePayment, isMobile && styles.summaryValueMobile]} numberOfLines={1}>
+                -{formatCurrency(totalPayment)}
+              </Text>
             </TouchableOpacity>
 
             <View style={styles.summaryDivider} />
@@ -1078,21 +1127,24 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               onPress={() => setTypeFilter('ALL')}
               activeOpacity={0.7}
             >
-              <Text style={[styles.summaryLabel, typeFilter === 'ALL' && styles.summaryLabelActiveAll]}>
+              <Text style={[styles.summaryLabel, isMobile && styles.summaryLabelMobile, typeFilter === 'ALL' && styles.summaryLabelActiveAll]}>
                 Chênh lệch
               </Text>
-              <Text style={[
-                styles.summaryValueBalance,
-                balance > 0 ? styles.textDebt : (balance < 0 ? styles.textPayment : styles.textNeutral)
-              ]}>
+              <Text
+                style={[
+                  styles.summaryValueBalance,
+                  isMobile && styles.summaryValueMobile,
+                  balance > 0 ? styles.textDebt : (balance < 0 ? styles.textPayment : styles.textNeutral),
+                ]}
+                numberOfLines={1}
+              >
                 {balance > 0 ? '+' : ''}{formatCurrency(balance)}
               </Text>
-              {typeFilter === 'ALL' && <Text style={styles.summaryItemBadgeAll}>Tất cả</Text>}
             </TouchableOpacity>
           </View>
 
-          {/* Thanh Tab / Chip lọc theo loại giao dịch: Tất cả, Tiền nhập hàng, Tiền thanh toán */}
-          <View style={styles.typeFilterBar}>
+          {/* Thanh Tab lọc loại giao dịch 1 dòng duy nhất (không bao giờ rớt 2 dòng trên Mobile) */}
+          <View style={[styles.typeFilterBar, isMobile && styles.typeFilterBarMobile]}>
             <TouchableOpacity
               style={[
                 styles.typeFilterChip,
@@ -1101,10 +1153,14 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               onPress={() => setTypeFilter('ALL')}
               activeOpacity={0.7}
             >
-              <Text style={[
-                styles.typeFilterChipText,
-                typeFilter === 'ALL' && styles.typeFilterChipTextActiveAll,
-              ]}>
+              <Text
+                style={[
+                  styles.typeFilterChipText,
+                  isMobile && styles.typeFilterChipTextMobile,
+                  typeFilter === 'ALL' && styles.typeFilterChipTextActiveAll,
+                ]}
+                numberOfLines={1}
+              >
                 Tất cả ({countAll})
               </Text>
             </TouchableOpacity>
@@ -1117,11 +1173,15 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               onPress={() => setTypeFilter((prev) => (prev === 'DEBT' ? 'ALL' : 'DEBT'))}
               activeOpacity={0.7}
             >
-              <Text style={[
-                styles.typeFilterChipText,
-                typeFilter === 'DEBT' && styles.typeFilterChipTextActiveDebt,
-              ]}>
-                📥 Tiền nhập hàng ({countDebt})
+              <Text
+                style={[
+                  styles.typeFilterChipText,
+                  isMobile && styles.typeFilterChipTextMobile,
+                  typeFilter === 'DEBT' && styles.typeFilterChipTextActiveDebt,
+                ]}
+                numberOfLines={1}
+              >
+                {isMobile ? `📥 Nhập (${countDebt})` : `📥 Tiền nhập hàng (${countDebt})`}
               </Text>
             </TouchableOpacity>
 
@@ -1133,11 +1193,15 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
               onPress={() => setTypeFilter((prev) => (prev === 'PAYMENT' ? 'ALL' : 'PAYMENT'))}
               activeOpacity={0.7}
             >
-              <Text style={[
-                styles.typeFilterChipText,
-                typeFilter === 'PAYMENT' && styles.typeFilterChipTextActivePayment,
-              ]}>
-                💵 Tiền thanh toán ({countPayment})
+              <Text
+                style={[
+                  styles.typeFilterChipText,
+                  isMobile && styles.typeFilterChipTextMobile,
+                  typeFilter === 'PAYMENT' && styles.typeFilterChipTextActivePayment,
+                ]}
+                numberOfLines={1}
+              >
+                {isMobile ? `💵 Trả (${countPayment})` : `💵 Tiền thanh toán (${countPayment})`}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1231,6 +1295,117 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     padding: 20,
     maxHeight: '90%',
+  },
+  modalViewMobile: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
+    maxHeight: '95%',
+  },
+  historyModalHeaderRowMobile: {
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  modalTitleMobile: {
+    fontSize: 15,
+    fontWeight: FONTS.weightBold,
+    color: COLORS.text,
+  },
+  btnDeleteSupplierHeaderMobile: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    marginTop: 0,
+  },
+  topCompactToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  amountSearchBarInline: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    height: 36,
+    gap: 5,
+    minWidth: 0,
+  },
+  filterToggleBtn: {
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  filterToggleBtnActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
+  filterToggleBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  filterToggleBtnTextActive: {
+    color: '#1D4ED8',
+  },
+  exportBtnCompact: {
+    backgroundColor: '#0284C7',
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  collapsibleFilterCard: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 8,
+    marginBottom: 8,
+  },
+  clearDateFilterPill: {
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dateRangeBarCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  summaryBarMobile: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+    marginBottom: 6,
+  },
+  summaryLabelMobile: {
+    fontSize: 10,
+  },
+  summaryValueMobile: {
+    fontSize: 11.5,
+  },
+  typeFilterBarMobile: {
+    marginBottom: 6,
+    gap: 5,
+  },
+  typeFilterChipTextMobile: {
+    fontSize: 11.5,
   },
   modalTitle: {
     fontSize: 18,
@@ -1818,6 +1993,8 @@ const styles = StyleSheet.create({
   },
   quickRangeScroll: {
     flexGrow: 0,
+    flexShrink: 0,
+    minHeight: 32,
     marginBottom: 6,
   },
   quickRangeContent: {

@@ -12,11 +12,23 @@ import SmoothModal from './SmoothModal';
 const formatCurrency = (val) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
 
-// Modal Trung tâm Thông báo: gom thông báo lên lịch, báo hàng, tiền khách trả trong ngày, nhắc trả lương và nhắc định kỳ
+const formatShortDateVN = (isoStr) => {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return '';
+  const vn = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+  const dd = String(vn.getUTCDate()).padStart(2, '0');
+  const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}`;
+};
+
+// Modal Trung tâm Thông báo: gom thông báo lên lịch, báo hàng, công nợ chưa ký nhận, tiền khách trả trong ngày, nhắc trả lương và nhắc định kỳ
 const NotificationCenterModal = forwardRef(({
   dueNotifications = [],
   todayPriceSchedules = [],
   unbilledDeliveryData = null,
+  unsignedDebtsData = null,
+  supplierAnomaliesData = null,
   todayPaymentsSummary = { count: 0, totalAmount: 0, items: [] },
   salaryReminderInfo = null,
   activeReminderGroups = [],
@@ -26,12 +38,18 @@ const NotificationCenterModal = forwardRef(({
   onOpenScheduledNotifications,
   onOpenScheduledPriceUpdates,
   onOpenDeliveryRequests,
+  onOpenUnsignedCustomer,
+  onMarkTransactionSigned,
+  onOpenAnomalySupplier,
+  onConfirmSupplierAnomalyValid,
   onOpenTodayPayments,
   onOpenSalaryNotification,
   onOpenGroupExport,
   onOpenPeriodicReminder,
 }, ref) => {
   const [visible, setVisible] = useState(false);
+  const [markingId, setMarkingId] = useState(null);
+  const [confirmingAnomalyId, setConfirmingAnomalyId] = useState(null);
 
   useImperativeHandle(ref, () => ({
     open: () => setVisible(true),
@@ -47,10 +65,14 @@ const NotificationCenterModal = forwardRef(({
 
   const hasScheduled = dueNotifications.length > 0 || todayPriceSchedules.length > 0;
   const hasDelivery = Boolean(unbilledDeliveryData?.unbilledCount > 0);
+  const unsignedItems = unsignedDebtsData?.items || [];
+  const hasUnsignedDebts = unsignedItems.length > 0;
+  const supplierAnomalyItems = supplierAnomaliesData?.items || [];
+  const hasSupplierAnomalies = supplierAnomalyItems.length > 0;
   const hasTodayPayments = Boolean(todayPaymentsSummary?.count > 0);
   const hasSalaryReminder = Boolean(salaryReminderInfo?.shouldShow);
   const hasPeriodic = activeReminderGroups.length > 0 || isPeriodicDay;
-  const hasAny = hasScheduled || hasDelivery || hasTodayPayments || hasSalaryReminder || hasPeriodic;
+  const hasAny = hasScheduled || hasDelivery || hasUnsignedDebts || hasSupplierAnomalies || hasTodayPayments || hasSalaryReminder || hasPeriodic;
 
   return (
     <SmoothModal visible={visible} onClose={() => setVisible(false)} zIndex={88000}>
@@ -138,6 +160,134 @@ const NotificationCenterModal = forwardRef(({
                 </View>
                 <Text style={[styles.arrowText, { color: '#EA580C' }]}>Chốt ➔</Text>
               </TouchableOpacity>
+            </View>
+          )}
+
+          {/* 2B. CÔNG NỢ CHƯA CÓ KÝ NHẬN (NHÓM YÊU CẦU KÝ NHẬN - TRƯỜNG HOÀNG) */}
+          {hasUnsignedDebts && (
+            <View style={styles.groupSection}>
+              <Text style={styles.groupHeading}>
+                ✍️ CHƯA CÓ KÝ NHẬN ({unsignedItems.length} đơn • {formatCurrency(unsignedDebtsData?.totalAmount || 0)})
+              </Text>
+              <View style={styles.unsignedTableBox}>
+                {/* Header bảng cô đọng */}
+                <View style={styles.unsignedTableHeader}>
+                  <Text style={[styles.unsignedHeadText, { flex: 1.8 }]}>Nhà hàng</Text>
+                  <Text style={[styles.unsignedHeadText, { width: 46, textAlign: 'center' }]}>Ngày</Text>
+                  <Text style={[styles.unsignedHeadText, { width: 82, textAlign: 'right' }]}>Số tiền</Text>
+                  <Text style={[styles.unsignedHeadText, { width: 70, textAlign: 'right' }]}>Thao tác</Text>
+                </View>
+
+                {unsignedItems.map((tx, idx) => (
+                  <View
+                    key={tx.id}
+                    style={[
+                      styles.unsignedTableRow,
+                      idx % 2 === 1 && styles.unsignedTableRowAlt,
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={{ flex: 1.8, paddingRight: 4 }}
+                      onPress={() => closeAndRun(() => onOpenUnsignedCustomer?.(tx.customerId, tx.customerName))}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.unsignedCustName} numberOfLines={1}>
+                        {tx.customerName}
+                      </Text>
+                    </TouchableOpacity>
+                    <Text style={styles.unsignedDateText}>{formatShortDateVN(tx.date)}</Text>
+                    <Text style={styles.unsignedAmtText} numberOfLines={1}>
+                      {new Intl.NumberFormat('vi-VN').format(tx.totalAmount || 0)}
+                    </Text>
+                    <View style={styles.unsignedActionsCell}>
+                      <TouchableOpacity
+                        style={[styles.btnMarkSigned, markingId === tx.id && { opacity: 0.5 }]}
+                        disabled={markingId === tx.id}
+                        onPress={async () => {
+                          if (typeof onMarkTransactionSigned !== 'function') return;
+                          setMarkingId(tx.id);
+                          try {
+                            await onMarkTransactionSigned(tx.id);
+                          } finally {
+                            setMarkingId(null);
+                          }
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.btnMarkSignedText}>✓ Đã ký</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* 2C. CẢNH BÁO HÀNH VI BẤT THƯỜNG NHẬP HÀNG NHÀ CUNG CẤP (7 NGÀY GẦN NHẤT) */}
+          {hasSupplierAnomalies && (
+            <View style={styles.groupSection}>
+              <Text style={styles.groupHeading}>
+                🚨 NHẬP HÀNG NCC BẤT THƯỜNG ({supplierAnomalyItems.length} đơn • 7 ngày qua)
+              </Text>
+              <View style={styles.anomalyTableBox}>
+                <View style={styles.anomalyTableHeader}>
+                  <Text style={[styles.anomalyHeadText, { flex: 1.9 }]}>NCC / Dấu hiệu</Text>
+                  <Text style={[styles.anomalyHeadText, { width: 44, textAlign: 'center' }]}>Ngày</Text>
+                  <Text style={[styles.anomalyHeadText, { width: 84, textAlign: 'right' }]}>Số tiền</Text>
+                  <Text style={[styles.anomalyHeadText, { width: 68, textAlign: 'right' }]}>Xử lý</Text>
+                </View>
+
+                {supplierAnomalyItems.map((an, idx) => {
+                  const firstWarn = an.warnings?.[0];
+                  const extraWarnCount = (an.warnings?.length || 0) - 1;
+                  return (
+                    <View
+                      key={an.id}
+                      style={[
+                        styles.anomalyTableRow,
+                        idx % 2 === 1 && styles.anomalyTableRowAlt,
+                      ]}
+                    >
+                      <TouchableOpacity
+                        style={{ flex: 1.9, paddingRight: 4 }}
+                        onPress={() => closeAndRun(() => onOpenAnomalySupplier?.(an.supplierId, an.supplierName))}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.anomalySupName} numberOfLines={1}>
+                          {an.supplierName}
+                        </Text>
+                        <Text style={styles.anomalyReasonText} numberOfLines={2}>
+                          {firstWarn?.title || 'Dấu hiệu bất thường'}
+                          {extraWarnCount > 0 ? ` (+${extraWarnCount})` : ''}
+                          {an.suggestedSupplier ? ` • Giống "${an.suggestedSupplier.supplierName}"` : ''}
+                        </Text>
+                      </TouchableOpacity>
+                      <Text style={styles.unsignedDateText}>{formatShortDateVN(an.date)}</Text>
+                      <Text style={styles.anomalyAmtText} numberOfLines={1}>
+                        {new Intl.NumberFormat('vi-VN').format(an.totalAmount || 0)}
+                      </Text>
+                      <View style={styles.anomalyActionsCell}>
+                        <TouchableOpacity
+                          style={[styles.btnConfirmValid, confirmingAnomalyId === an.id && { opacity: 0.5 }]}
+                          disabled={confirmingAnomalyId === an.id}
+                          onPress={async () => {
+                            if (typeof onConfirmSupplierAnomalyValid !== 'function') return;
+                            setConfirmingAnomalyId(an.id);
+                            try {
+                              await onConfirmSupplierAnomalyValid(an.id);
+                            } finally {
+                              setConfirmingAnomalyId(null);
+                            }
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.btnConfirmValidText}>✓ Hợp lệ</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
             </View>
           )}
 
@@ -319,6 +469,143 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
+  },
+  unsignedTableBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+    backgroundColor: '#FFF1F2',
+    overflow: 'hidden',
+  },
+  unsignedTableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFE4E6',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FECDD3',
+  },
+  unsignedHeadText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#9F1239',
+  },
+  unsignedTableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FFE4E6',
+  },
+  unsignedTableRowAlt: {
+    backgroundColor: '#FFF8F8',
+  },
+  unsignedCustName: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  unsignedDateText: {
+    width: 46,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  unsignedAmtText: {
+    width: 82,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#BE123C',
+  },
+  unsignedActionsCell: {
+    width: 70,
+    alignItems: 'flex-end',
+  },
+  btnMarkSigned: {
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  btnMarkSignedText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  anomalyTableBox: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    backgroundColor: '#FFFBEB',
+    overflow: 'hidden',
+  },
+  anomalyTableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FDE68A',
+  },
+  anomalyHeadText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  anomalyTableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FEF3C7',
+  },
+  anomalyTableRowAlt: {
+    backgroundColor: '#FFFDF5',
+  },
+  anomalySupName: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  anomalyReasonText: {
+    fontSize: 11,
+    color: '#B45309',
+    marginTop: 2,
+    lineHeight: 14,
+  },
+  anomalyAmtText: {
+    width: 84,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+  anomalyActionsCell: {
+    width: 68,
+    alignItems: 'flex-end',
+  },
+  btnConfirmValid: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  btnConfirmValidText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
   quickLinkText: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
   footerCloseBtn: {

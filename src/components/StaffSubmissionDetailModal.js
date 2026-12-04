@@ -127,6 +127,52 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
     return cardDataMap[activeSubId] || null;
   }, [activeSubId, cardDataMap]);
 
+  // Tự động tải bảng giá riêng của khách hàng đang xem để kiểm tra chính xác món nào chưa có giá riêng
+  useEffect(() => {
+    if (!visible || !currentCard || currentCard.targetType === 'supplier') return;
+    const custId = currentCard.customer?.id;
+    if (custId && !custProductsMap[custId] && typeof fetchProductsForCustomer === 'function') {
+      fetchProductsForCustomer(custId);
+    }
+  }, [visible, currentCard?.targetType, currentCard?.customer?.id, custProductsMap, fetchProductsForCustomer]);
+
+  // Danh sách các món thịt trong đơn hiện tại chưa được thiết lập giá riêng cho khách hàng này
+  const missingCustomPriceNames = useMemo(() => {
+    if (!currentCard || currentCard.targetType === 'supplier' || currentCard.orderMode === 'quick' || currentCard.isLoadingPrice) {
+      return [];
+    }
+    const custId = currentCard.customer?.id;
+    if (!custId) return [];
+    const custProdList = custProductsMap[custId];
+    if (!Array.isArray(custProdList) || custProdList.length === 0) return [];
+
+    const missing = [];
+    for (const item of currentCard.items || []) {
+      const prodId = item?.selectedProduct?.id;
+      const rawName = (item?.selectedProduct?.name || item?.rawName || '').trim();
+      if (!rawName) continue;
+      const lowerName = rawName.toLowerCase();
+      if (lowerName === 'tiền hàng' || lowerName.startsWith('tiền') || lowerName === 'trả hàng nhanh' || lowerName === 'ghi nợ nhanh') {
+        continue;
+      }
+
+      const matched = prodId
+        ? custProdList.find((p) => p.id === prodId)
+        : custProdList.find((p) => (p.name || '').trim().toLowerCase() === lowerName);
+
+      if (matched) {
+        const hasCustom = Boolean(
+          matched.hasCustomPrice ||
+          (matched.customPrice !== undefined && matched.customPrice !== null && Number(matched.customPrice) > 0)
+        );
+        if (!hasCustom && !missing.includes(matched.name || rawName)) {
+          missing.push(matched.name || rawName);
+        }
+      }
+    }
+    return missing;
+  }, [currentCard, custProductsMap]);
+
   // Nếu hóa đơn hiện tại bị xóa/bác bỏ khỏi danh sách submissions, tự động chuyển sang hóa đơn kế tiếp hoặc đóng modal
   useEffect(() => {
     if (!visible || !activeSubId) return;
@@ -1322,6 +1368,29 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
                           </TouchableOpacity>
                         </View>
                       ))}
+
+                      {/* Lưu ý nếu khách hàng lấy loại thịt chưa có giá riêng (đang dùng giá chung) */}
+                      {missingCustomPriceNames.length > 0 && (
+                        <View
+                          style={{
+                            marginTop: 8,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: 8,
+                            backgroundColor: '#FFFBEB',
+                            borderWidth: 1,
+                            borderColor: '#FDE68A',
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, color: '#B45309', fontWeight: '600', lineHeight: 17 }}>
+                            ⚠️ Lưu ý: Khách &quot;{currentCard.customer?.name}&quot; chưa có giá riêng cho{' '}
+                            {missingCustomPriceNames.length === 1
+                              ? `món "${missingCustomPriceNames[0]}"`
+                              : `các món: ${missingCustomPriceNames.join(', ')}`}{' '}
+                            (đang áp dụng giá chung).
+                          </Text>
+                        </View>
+                      )}
                     </View>
                   )}
                 </ScrollView>

@@ -101,9 +101,10 @@ export const TRUONG_HOANG_PATTERNS = [
   /bep\s*tong/i,
 ];
 
-// Helper kiểm tra một khách hàng có thuộc Nhóm Trường Hoàng hay không
+// Helper kiểm tra một khách hàng có thuộc nhóm yêu cầu theo dõi ký nhận (tích requireSignature hoặc Nhóm Trường Hoàng)
 export const isTruongHoangBranch = (customer, dynamicSet = null) => {
   if (!customer) return false;
+  if (customer.requireSignature) return true;
   if (dynamicSet && customer.id && dynamicSet.has(customer.id)) return true;
   const nameClean = removeDiacritics(customer.name || '').toLowerCase().trim();
   if (!nameClean) return false;
@@ -810,6 +811,63 @@ const InvoiceReviewCard = React.memo(
                     </TouchableOpacity>
                   </View>
                 ))}
+
+                {/* Lưu ý nếu khách hàng chưa có giá riêng cho món thịt trong đơn */}
+                {(() => {
+                  if (card.targetType === 'supplier' || !card.customer?.id || card.isLoadingPrice) return null;
+                  if (!Array.isArray(customerProducts) || customerProducts.length === 0) return null;
+                  // Chỉ hiển thị khi danh sách sản phẩm đã có thông tin giá riêng của khách (có trường hasCustomPrice hoặc baseDefaultPrice)
+                  const hasCustomerPriceInfo = customerProducts.some(
+                    (p) => p && (p.hasCustomPrice !== undefined || p.customPrice !== undefined || p.baseDefaultPrice !== undefined)
+                  );
+                  if (!hasCustomerPriceInfo) return null;
+
+                  const missingNames = [];
+                  for (const item of (card.items || [])) {
+                    const rawLabel = (item.selectedProduct?.name || item.rawName || '').trim();
+                    if (!rawLabel) continue;
+                    const lower = rawLabel.toLowerCase();
+                    if (lower === 'tiền hàng' || lower.startsWith('tiền') || lower === 'trả hàng nhanh' || lower === 'ghi nợ nhanh') {
+                      continue;
+                    }
+                    const matched =
+                      (item.selectedProduct?.id && customerProducts.find((p) => p.id === item.selectedProduct.id)) ||
+                      customerProducts.find((p) => (p.name || '').trim().toLowerCase() === lower);
+                    const hasCustom = Boolean(
+                      matched &&
+                      (matched.hasCustomPrice ||
+                        (matched.customPrice !== undefined && matched.customPrice !== null && !isNaN(Number(matched.customPrice)) && Number(matched.customPrice) > 0))
+                    );
+                    if (!hasCustom) {
+                      const displayName = matched?.name || rawLabel;
+                      if (!missingNames.includes(displayName)) {
+                        missingNames.push(displayName);
+                      }
+                    }
+                  }
+                  if (missingNames.length === 0) return null;
+                  return (
+                    <View
+                      style={{
+                        marginTop: 6,
+                        paddingHorizontal: 8,
+                        paddingVertical: 5,
+                        borderRadius: 6,
+                        backgroundColor: '#FFFBEB',
+                        borderWidth: 1,
+                        borderColor: '#FDE68A',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: '#B45309', lineHeight: 15 }}>
+                        ⚠️ Lưu ý: Khách "{card.customer?.name}" chưa có giá riêng cho{' '}
+                        {missingNames.length === 1
+                          ? `món "${missingNames[0]}"`
+                          : `các món: ${missingNames.join(', ')}`}{' '}
+                        (đang dùng giá chung).
+                      </Text>
+                    </View>
+                  );
+                })()}
               </View>
             )}
           </View>
@@ -4746,8 +4804,8 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
     }
   };
 
-  // Lưu nợ cho 1 hóa đơn riêng lẻ (hỗ trợ xác nhận lý do thay đổi đơn giá)
-  const handleSaveCard = async (subId, confirmedReason = undefined, updateCustomPrice = true) => {
+  // Lưu nợ cho 1 hóa đơn riêng lẻ (hỗ trợ xác nhận lý do thay đổi đơn giá và kiểm tra bất thường NCC)
+  const handleSaveCard = async (subId, confirmedReason = undefined, updateCustomPrice = true, skipSupplierAnomalyCheck = false) => {
     const card = cardDataMap[subId];
     if (!card) return false;
     if (card.targetType === 'supplier') {
@@ -4929,6 +4987,40 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
           note: finalNote || 'Nhập hàng từ nhân viên gửi',
           items: payloadItems,
         };
+
+        // Kiểm tra hành vi bất thường NCC trước khi duyệt lưu đơn nhập hàng
+        if (!skipSupplierAnomalyCheck) {
+          try {
+            const supTotalAmt = payloadItems.reduce((s, it) => s + (parseFloat(it.amount) || 0), 0);
+            const checkRes = await api.post('/suppliers/transactions/check-anomaly', {
+              supplierId: card.supplier.id,
+              totalAmount: supTotalAmt,
+              date: isoDate,
+              items: payloadItems,
+              mode: card.orderMode === 'quick' ? 'QUICK' : 'DETAILED',
+              note: supplierPayload.note,
+            });
+            const checkData = checkRes.data?.data;
+            if (checkRes.data?.success && checkData?.hasAnomaly && Array.isArray(checkData.warnings) && checkData.warnings.length > 0) {
+              updateCardField(subId, 'isSaving', false);
+              const warningBullets = checkData.warnings.map((w) => `• ${w.message}`).join('\n');
+              const suggestionLine = checkData.suggestedSupplier
+                ? `\n\n👉 Gợi ý: Đơn này giống thói quen của NCC "${checkData.suggestedSupplier.supplierName}" (${checkData.suggestedSupplier.reason}).`
+                : '';
+              popupRef.current?.show({
+                type: 'confirm',
+                title: '⚠️ CẢNH BÁO BẤT THƯỜNG NCC',
+                message: `Phát hiện dấu hiệu nghi ngờ khi duyệt đơn vào NCC "${card.supplier.name}":\n\n${warningBullets}${suggestionLine}`,
+                confirmText: `Vẫn lưu cho ${card.supplier.name}`,
+                cancelText: 'Quay lại kiểm tra',
+                onConfirm: () => handleSaveCard(subId, confirmedReason, updateCustomPrice, true),
+              });
+              return false;
+            }
+          } catch (supCheckErr) {
+            console.warn('Bỏ qua lỗi kiểm tra bất thường NCC khi duyệt AI:', supCheckErr?.message);
+          }
+        }
 
         try {
           const res = await api.post(`/staff-submissions/${subId}/approve`, supplierPayload);

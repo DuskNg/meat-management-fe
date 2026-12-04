@@ -26,6 +26,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
   const [note, setNote] = useState('');
   const [roundQty1Decimal, setRoundQty1Decimal] = useState(false);
   const [addExtra5Percent, setAddExtra5Percent] = useState(false);
+  const [requireSignature, setRequireSignature] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -40,6 +41,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
       setNote(customerData.note || '');
       setRoundQty1Decimal(Boolean(customerData.roundQty1Decimal));
       setAddExtra5Percent(Boolean(customerData.addExtra5Percent));
+      setRequireSignature(Boolean(customerData.requireSignature));
       setError('');
       setVisible(true);
     },
@@ -73,6 +75,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
         note: note.trim() || null,
         roundQty1Decimal,
         addExtra5Percent,
+        requireSignature,
       });
 
       if (response.data.success) {
@@ -172,6 +175,25 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
                 </Text>
                 <Text style={styles.optionToggleDesc}>
                   Cộng thêm 5% trên (Tổng tiền hàng - Tiền hàng trả về) rồi mới trừ Đã thanh toán trên Portal & Xuất nợ của riêng khách này.
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Tùy chọn theo dõi ký nhận đơn hàng cho riêng khách hàng / nhà hàng này */}
+            <TouchableOpacity
+              style={[styles.optionToggleRow, requireSignature && styles.optionToggleRowActive]}
+              onPress={() => setRequireSignature((prev) => !prev)}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.optionCheckbox, requireSignature && styles.optionCheckboxActive]}>
+                {requireSignature && <Text style={styles.optionCheckboxTick}>✓</Text>}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionToggleTitle}>
+                  Theo dõi ký nhận đơn hàng
+                </Text>
+                <Text style={styles.optionToggleDesc}>
+                  Bật kiểm tra chữ ký nhận hàng khi duyệt đơn & tự động hiện cảnh báo trong Trung tâm Thông báo nếu có đơn chưa ký nhận.
                 </Text>
               </View>
             </TouchableOpacity>

@@ -832,11 +832,64 @@ export default function DashboardScreen() {
     refetchInterval: 30000,
   });
 
-  // Tổng số mục thông báo hiển thị trên badge nút chuông header (đặt sau unbilledDeliveryData để tránh TDZ)
+  // Query danh sách công nợ chưa có ký nhận của các nhà hàng thuộc nhóm yêu cầu ký nhận (nhóm Trường Hoàng)
+  const { data: unsignedDebtsData, refetch: refetchUnsignedDebts } = useQuery({
+    queryKey: ['unsignedDebts'],
+    queryFn: async () => {
+      const res = await api.get('/transactions/unsigned-debts');
+      return res.data?.data;
+    },
+    enabled: Boolean(auth.user && auth.hasPermission('canManageDebt')),
+    refetchInterval: 60000,
+  });
+
+  // Query danh sách đơn nhập hàng NCC có dấu hiệu bất thường trong 7 ngày gần nhất (hậu kiểm hành vi NCC)
+  const { data: supplierAnomaliesData, refetch: refetchSupplierAnomalies } = useQuery({
+    queryKey: ['supplierAnomalies'],
+    queryFn: async () => {
+      const res = await api.get('/suppliers/anomalies?days=7');
+      return res.data?.data;
+    },
+    enabled: Boolean(auth.user && auth.hasPermission('canManageDebt')),
+    refetchInterval: 60000,
+  });
+
+  // Đánh dấu nhanh một đơn nhập hàng NCC bất thường là "Đã kiểm tra hợp lệ"
+  const handleConfirmSupplierAnomalyValid = async (txId) => {
+    if (!txId) return;
+    try {
+      const res = await api.patch(`/suppliers/transactions/${txId}/confirm-valid`);
+      if (res.data?.success) {
+        showGlobalToast(res.data.message || 'Đã xác nhận đơn nhập hàng hợp lệ!', 'success');
+        refetchSupplierAnomalies();
+      }
+    } catch (err) {
+      showGlobalToast(err.response?.data?.message || 'Không thể xác nhận đơn.', 'error');
+    }
+  };
+
+  // Đánh dấu nhanh một đơn công nợ là đã ký nhận ngay từ Trung tâm Thông báo
+  const handleMarkTransactionSigned = async (txId) => {
+    if (!txId) return;
+    try {
+      const res = await api.patch(`/transactions/${txId}/mark-signed`);
+      if (res.data?.success) {
+        showGlobalToast(res.data.message || 'Đã đánh dấu ký nhận thành công!', 'success');
+        refetchUnsignedDebts();
+        refetch?.();
+      }
+    } catch (err) {
+      showGlobalToast(err.response?.data?.message || 'Không thể đánh dấu ký nhận.', 'error');
+    }
+  };
+
+  // Tổng số mục thông báo hiển thị trên badge nút chuông header (đặt sau unbilledDeliveryData, unsignedDebtsData & supplierAnomaliesData để tránh TDZ)
   const totalHeaderNotificationCount =
     dueNotifications.length +
     todayPriceSchedules.length +
     (unbilledDeliveryData?.unbilledCount > 0 ? 1 : 0) +
+    (unsignedDebtsData?.totalCount > 0 ? 1 : 0) +
+    (supplierAnomaliesData?.totalCount > 0 ? 1 : 0) +
     (todayPaymentsSummary.count > 0 ? 1 : 0) +
     (salaryReminderInfo.shouldShow ? 1 : 0) +
     activeReminderGroups.length +
@@ -4363,6 +4416,8 @@ export default function DashboardScreen() {
         dueNotifications={dueNotifications}
         todayPriceSchedules={todayPriceSchedules}
         unbilledDeliveryData={unbilledDeliveryData}
+        unsignedDebtsData={unsignedDebtsData}
+        supplierAnomaliesData={supplierAnomaliesData}
         todayPaymentsSummary={todayPaymentsSummary}
         salaryReminderInfo={salaryReminderInfo}
         activeReminderGroups={activeReminderGroups}
@@ -4374,6 +4429,23 @@ export default function DashboardScreen() {
         onOpenScheduledNotifications={() => scheduledNotificationModalRef.current?.open()}
         onOpenScheduledPriceUpdates={() => scheduledPriceUpdateModalRef.current?.open()}
         onOpenDeliveryRequests={() => deliveryRequestsModalRef.current?.open()}
+        onOpenUnsignedCustomer={(custId, custName) => {
+          const allCusts = customersResponse?.data || [];
+          const found = allCusts.find((c) => c.id === custId) || { id: custId, name: custName };
+          if (found?.id) {
+            customerDebtHistoryModalRef.current?.open(found);
+          }
+        }}
+        onMarkTransactionSigned={handleMarkTransactionSigned}
+        onOpenAnomalySupplier={(supId, supName) => {
+          const allSups = suppliersResponse?.data || [];
+          const found = allSups.find((s) => s.id === supId) || { id: supId, name: supName };
+          if (found?.id) {
+            setSelectedSupplier(found);
+            supplierHistoryModalRef.current?.open(found);
+          }
+        }}
+        onConfirmSupplierAnomalyValid={handleConfirmSupplierAnomalyValid}
         onOpenTodayPayments={() => monthlyPaymentsModalRef.current?.open()}
         onOpenSalaryNotification={(mKey) => monthlySalaryNotificationModalRef.current?.open(mKey)}
         onOpenGroupExport={(cIds) => batchExportDebtModalRef.current?.open(cIds)}
