@@ -93,7 +93,7 @@ const DailyBundlePreviewModal = forwardRef((props, ref) => {
         imageUri: bundleData.combinedImg,
         fileName: `BaoCaoTongHop_ToanDien_${cleanDate}.png`,
         title: `Báo cáo tổng hợp toàn diện ngày ${selectedDate}`,
-        text: `Báo cáo công nợ ngày, khách quen sót đơn, đơn nợ trùng và nhập hàng NCC ngày ${selectedDate}`,
+        text: `Báo cáo công nợ ngày, khách quen sót đơn, đơn nợ trùng, nhập hàng NCC và nhà hàng chưa ký nhận ngày ${selectedDate}`,
       });
     } catch (err) {
       console.error('Lỗi khi gửi ảnh dài tổng hợp:', err);
@@ -130,7 +130,7 @@ const DailyBundlePreviewModal = forwardRef((props, ref) => {
       await downloadOrShareMultipleImages({
         items: bundleData.itemsToExport,
         title: `Trọn bộ ${bundleData.itemsToExport.length} ảnh báo cáo ngày ${selectedDate}`,
-        text: `Báo cáo công nợ, khách chưa lên đơn, đơn trùng và nhập hàng NCC ngày ${selectedDate}`,
+        text: `Báo cáo công nợ, khách chưa lên đơn, đơn trùng, nhập hàng NCC và nhà hàng chưa ký nhận ngày ${selectedDate}`,
       });
     } catch (err) {
       console.error('Lỗi khi chia sẻ 3 ảnh:', err);

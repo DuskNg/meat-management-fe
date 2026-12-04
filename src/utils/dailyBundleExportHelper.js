@@ -1864,12 +1864,204 @@ export const generateSupplierImportsImage = ({
 };
 
 /**
+ * ── ẢNH 5: BÁO CÁO NHÀ HÀNG CHƯA CÓ KÝ NHẬN (ÁP DỤNG CHO CÁC NHÀ HÀNG YÊU CẦU KÝ NHẬN) ──
+ */
+export const generateUnsignedSignatureImage = ({
+  selectedDate,
+  unsignedItems = [],
+}) => {
+  if (typeof document === 'undefined') return null;
+
+  const list = Array.isArray(unsignedItems) ? unsignedItems : [];
+  const totalAmount = list.reduce((sum, it) => sum + Math.round(Number(it.totalAmount || 0)), 0);
+
+  const isMobileEnv = isMobileDevice();
+  const scale = isMobileEnv ? 1.5 : 2;
+  const width = 960;
+  const padX = 24;
+  const headerH = 84;
+  const summaryH = 56;
+  const tableHeaderH = 40;
+  const rowH = 44;
+  const emptyBoxH = 110;
+  const footerH = 38;
+
+  const bodyH = list.length > 0
+    ? tableHeaderH + list.length * rowH + 16
+    : emptyBoxH + 16;
+  const totalHeight = headerH + summaryH + bodyH + footerH + 24;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(totalHeight * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.scale(scale, scale);
+
+  // Nền trắng sạch sẽ
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, totalHeight);
+
+  // 1. Banner tiêu đề (Đỏ rượu vang #9F1239 nổi bật cảnh báo ký nhận)
+  ctx.fillStyle = '#9F1239';
+  ctx.fillRect(0, 0, width, headerH);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 23px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`✍️ BÁO CÁO NHÀ HÀNG CHƯA CÓ KÝ NHẬN`, width / 2, headerH / 2 - 11);
+
+  ctx.fillStyle = '#FFE4E6';
+  ctx.font = 'bold 13px Arial, sans-serif';
+  ctx.fillText(`Ngày báo cáo: ${selectedDate} • Áp dụng cho các nhà hàng yêu cầu theo dõi ký nhận`, width / 2, headerH / 2 + 16);
+
+  // 2. Thanh tóm tắt tổng số đơn & tổng tiền chưa ký nhận
+  let curY = headerH + 12;
+  ctx.fillStyle = list.length > 0 ? '#FFF1F2' : '#ECFDF5';
+  ctx.strokeStyle = list.length > 0 ? '#FECDD3' : '#A7F3D0';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(padX, curY, width - padX * 2, summaryH - 12);
+  ctx.strokeRect(padX, curY, width - padX * 2, summaryH - 12);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = list.length > 0 ? '#9F1239' : '#065F46';
+  ctx.font = 'bold 15px Arial, sans-serif';
+  ctx.fillText(
+    list.length > 0
+      ? `⚠️ Phát hiện ${list.length} đơn công nợ CHƯA CÓ KÝ NHẬN`
+      : `✅ Tất cả nhà hàng yêu cầu ký nhận đều đã ký đủ`,
+    padX + 16,
+    curY + (summaryH - 12) / 2
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = list.length > 0 ? '#BE123C' : '#059669';
+  ctx.font = 'bold 16px Arial, sans-serif';
+  ctx.fillText(
+    `Tổng tiền: ${new Intl.NumberFormat('vi-VN').format(totalAmount)} đ`,
+    width - padX - 16,
+    curY + (summaryH - 12) / 2
+  );
+
+  curY += summaryH;
+
+  // 3. Nội dung bảng danh sách hoặc thông báo sạch
+  if (list.length === 0) {
+    ctx.fillStyle = '#F0FDF4';
+    ctx.strokeStyle = '#BBF7D0';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(padX, curY, width - padX * 2, emptyBoxH);
+    ctx.strokeRect(padX, curY, width - padX * 2, emptyBoxH);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#15803D';
+    ctx.font = 'bold 18px Arial, sans-serif';
+    ctx.fillText('🎉 Không có đơn công nợ nào thiếu chữ ký nhận!', width / 2, curY + emptyBoxH / 2 - 10);
+    ctx.fillStyle = '#166534';
+    ctx.font = '13.5px Arial, sans-serif';
+    ctx.fillText('Tất cả cơ sở thuộc nhóm yêu cầu ký nhận đã được xác nhận đầy đủ.', width / 2, curY + emptyBoxH / 2 + 16);
+    curY += emptyBoxH + 16;
+  } else {
+    const tableW = width - padX * 2;
+    const colSTT = padX + 30;
+    const colName = padX + 70;
+    const colDate = padX + tableW - 350;
+    const colAmount = padX + tableW - 175;
+    const colStatus = padX + tableW - 14;
+
+    // Header bảng
+    ctx.fillStyle = '#FFE4E6';
+    ctx.fillRect(padX, curY, tableW, tableHeaderH);
+    ctx.strokeStyle = '#FECDD3';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padX, curY, tableW, tableHeaderH);
+
+    ctx.fillStyle = '#881337';
+    ctx.font = 'bold 13px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STT', colSTT, curY + tableHeaderH / 2);
+    ctx.textAlign = 'left';
+    ctx.fillText('NHÀ HÀNG / CƠ SỞ', colName, curY + tableHeaderH / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('NGÀY GIAO', colDate, curY + tableHeaderH / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText('SỐ TIỀN (VNĐ)', colAmount, curY + tableHeaderH / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText('TRẠNG THÁI', colStatus, curY + tableHeaderH / 2);
+
+    curY += tableHeaderH;
+
+    list.forEach((item, idx) => {
+      const itemDateKey = toDateKey(item.date);
+      const isTodayItem = itemDateKey === selectedDate;
+      ctx.fillStyle = isTodayItem ? '#FFF7ED' : (idx % 2 === 0 ? '#FFFFFF' : '#FFF8F8');
+      ctx.fillRect(padX, curY, tableW, rowH);
+
+      ctx.strokeStyle = '#FECDD3';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(padX, curY, tableW, rowH);
+
+      const midY = curY + rowH / 2;
+
+      // STT
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748B';
+      ctx.font = 'bold 13.5px Arial, sans-serif';
+      ctx.fillText(String(idx + 1), colSTT, midY);
+
+      // Tên nhà hàng
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 14.5px Arial, sans-serif';
+      const displayName = String(item.customerName || 'Nhà hàng').slice(0, 38);
+      ctx.fillText(displayName, colName, midY);
+
+      // Ngày giao
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isTodayItem ? '#C2410C' : '#475569';
+      ctx.font = isTodayItem ? 'bold 13.5px Arial, sans-serif' : '13.5px Arial, sans-serif';
+      ctx.fillText(itemDateKey || '', colDate, midY);
+
+      // Số tiền
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#BE123C';
+      ctx.font = 'bold 14.5px Arial, sans-serif';
+      ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(Math.round(Number(item.totalAmount || 0)))} đ`, colAmount, midY);
+
+      // Trạng thái
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#B45309';
+      ctx.font = 'bold 12.5px Arial, sans-serif';
+      ctx.fillText(isTodayItem ? '⚠️ Chưa ký (Hôm nay)' : '⚠️ Chưa ký nhận', colStatus, midY);
+
+      curY += rowH;
+    });
+
+    curY += 16;
+  }
+
+  // Footer
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = 'italic 12px Arial, sans-serif';
+  ctx.fillText(`Hệ thống quản lý công nợ thịt • Tự động kiểm tra các nhà hàng có bật theo dõi ký nhận`, width / 2, totalHeight - 18);
+
+  const dataUri = isMobileEnv ? canvas.toDataURL('image/jpeg', 0.9) : canvas.toDataURL('image/png');
+  canvas.width = 0;
+  canvas.height = 0;
+  return dataUri;
+};
+
+/**
  * @param {Object} params
  * @param {string} params.selectedDate - Ngày xuất báo cáo (DD/MM/YYYY)
  * @param {string} [params.img1] - Data URI ảnh Báo cáo công nợ ngày
  * @param {string} [params.img2] - Data URI ảnh Khách quen chưa có đơn
  * @param {string} [params.img3] - Data URI ảnh Báo cáo đơn nợ trùng
  * @param {string} [params.img4] - Data URI ảnh Nhập hàng nhà cung cấp
+ * @param {string} [params.img5] - Data URI ảnh Nhà hàng chưa có ký nhận
  * @returns {Promise<string|null>} Data URI ảnh dài tổng hợp
  */
 export const generateCombinedDailyBundleImage = async ({
@@ -1878,6 +2070,7 @@ export const generateCombinedDailyBundleImage = async ({
   img2,
   img3,
   img4,
+  img5,
 }) => {
   if (typeof document === 'undefined' || typeof window === 'undefined') return null;
 
@@ -1886,6 +2079,7 @@ export const generateCombinedDailyBundleImage = async ({
     { img: img2, title: 'DANH SÁCH KHÁCH QUEN CHƯA LÊN ĐƠN HÔM NAY' },
     { img: img3, title: 'BÁO CÁO ĐƠN NỢ TRÙNG TRONG NGÀY' },
     { img: img4, title: 'BÁO CÁO NHẬP HÀNG NHÀ CUNG CẤP TRONG NGÀY' },
+    { img: img5, title: 'BÁO CÁO NHÀ HÀNG CHƯA CÓ KÝ NHẬN' },
   ].filter((item) => item.img && typeof item.img === 'string' && item.img.length > 50 && !item.img.startsWith('data:,'));
 
   if (validEntries.length === 0) return null;
@@ -1946,7 +2140,7 @@ export const generateCombinedDailyBundleImage = async ({
 
     ctx.fillStyle = '#A7F3D0';
     ctx.font = 'bold 13.5px Arial, sans-serif';
-    ctx.fillText(`(Gồm: Công nợ ngày • Khách chưa lên đơn • Đơn nợ trùng • Nhập hàng NCC)`, canvasWidth / 2, bannerHeight / 2 + 16);
+    ctx.fillText(`(Gồm: Công nợ ngày • Khách chưa lên đơn • Đơn nợ trùng • Nhập hàng NCC • Chưa ký nhận)`, canvasWidth / 2, bannerHeight / 2 + 16);
 
     let curY = bannerHeight + padding;
 
@@ -2015,6 +2209,7 @@ export const exportDailyReportBundle = async ({
     let finalPayments = payments;
     let finalCustomers = customers;
     let supplierDailyData = { transactions: [], payments: [] };
+    let unsignedDebtsItems = [];
 
     let allHistoryTransactions = Array.isArray(finalTransactions) ? finalTransactions : null;
     const hasPastDaysInPassedTx = Array.isArray(finalTransactions) && finalTransactions.some((t) => {
@@ -2032,6 +2227,17 @@ export const exportDailyReportBundle = async ({
         })
         .catch((err) => {
           console.warn('Lỗi tải nhập hàng NCC trong ngày:', err);
+        })
+    );
+    promises.push(
+      api.get('/transactions/unsigned-debts')
+        .then((res) => {
+          if (res.data?.success && Array.isArray(res.data?.data?.items)) {
+            unsignedDebtsItems = res.data.data.items;
+          }
+        })
+        .catch((err) => {
+          console.warn('Lỗi tải danh sách công nợ chưa ký nhận:', err);
         })
     );
     if (!finalTransactions || !hasPastDaysInPassedTx) {
@@ -2085,7 +2291,7 @@ export const exportDailyReportBundle = async ({
     allHistoryTransactions = Array.isArray(allHistoryTransactions) ? allHistoryTransactions : finalTransactions;
 
     // 2. Tạo Ảnh 1: Báo cáo công nợ & thu tiền trong ngày
-    onProgress?.('Đang tạo ảnh 1/4: Báo cáo công nợ ngày...');
+    onProgress?.('Đang tạo ảnh 1/5: Báo cáo công nợ ngày...');
     let img1 = null;
     try {
       img1 = generateDailyDebtImage({
@@ -2098,7 +2304,7 @@ export const exportDailyReportBundle = async ({
     }
 
     // 3. Tạo Ảnh 2: Danh sách khách quen chưa có đơn nợ hôm nay
-    onProgress?.('Đang tạo ảnh 2/4: Khách quen chưa có đơn...');
+    onProgress?.('Đang tạo ảnh 2/5: Khách quen chưa có đơn...');
     let img2 = null;
     try {
       img2 = generateMissingCustomersImage({
@@ -2112,7 +2318,7 @@ export const exportDailyReportBundle = async ({
 
     // 4. Tạo Ảnh 3: Báo cáo đơn nợ trùng / khách trùng (nhường 1 nhịp ngắn để Safari/Mobile giải phóng bộ nhớ canvas trước đó)
     await new Promise((r) => setTimeout(r, 30));
-    onProgress?.('Đang tạo ảnh 3/4: Báo cáo đơn nợ trùng...');
+    onProgress?.('Đang tạo ảnh 3/5: Báo cáo đơn nợ trùng...');
     let img3 = null;
     try {
       img3 = generateDuplicateDebtsImage({
@@ -2126,7 +2332,7 @@ export const exportDailyReportBundle = async ({
 
     // 5. Tạo Ảnh 4: Báo cáo nhập hàng nhà cung cấp trong ngày
     await new Promise((r) => setTimeout(r, 30));
-    onProgress?.('Đang tạo ảnh 4/4: Nhập hàng nhà cung cấp...');
+    onProgress?.('Đang tạo ảnh 4/5: Nhập hàng nhà cung cấp...');
     let img4 = null;
     try {
       img4 = generateSupplierImportsImage({
@@ -2136,6 +2342,19 @@ export const exportDailyReportBundle = async ({
       });
     } catch (e4) {
       console.warn('Lỗi khi vẽ ảnh 4 (Nhập hàng NCC):', e4);
+    }
+
+    // 5B. Tạo Ảnh 5: Báo cáo nhà hàng chưa có ký nhận (áp dụng cho nhà hàng yêu cầu ký nhận)
+    await new Promise((r) => setTimeout(r, 30));
+    onProgress?.('Đang tạo ảnh 5/5: Nhà hàng chưa có ký nhận...');
+    let img5 = null;
+    try {
+      img5 = generateUnsignedSignatureImage({
+        selectedDate: dateStr,
+        unsignedItems: unsignedDebtsItems,
+      });
+    } catch (e5) {
+      console.warn('Lỗi khi vẽ ảnh 5 (Chưa có ký nhận):', e5);
     }
 
     // 6. Tạo Ảnh Dài Tổng Hợp All-In-One (Tránh lỗi trùng ảnh Zalo trên mobile)
@@ -2148,6 +2367,7 @@ export const exportDailyReportBundle = async ({
         img2,
         img3,
         img4,
+        img5,
       });
     } catch (combErr) {
       console.warn('Lỗi khi ghép ảnh tổng hợp:', combErr);
@@ -2189,6 +2409,14 @@ export const exportDailyReportBundle = async ({
         title: `Nhập hàng nhà cung cấp ngày ${dateStr}`,
       });
     }
+    if (img5 && typeof img5 === 'string' && img5.length > 50 && !img5.startsWith('data:,')) {
+      itemsToExport.push({
+        id: 'img5',
+        imageUri: img5,
+        fileName: `5_ChuaCoKyNhan_Ngay_${dateFileClean}.${imgExt}`,
+        title: `Nhà hàng chưa có ký nhận ngày ${dateStr}`,
+      });
+    }
 
     if (itemsToExport.length === 0 && !combinedImg) {
       showGlobalToast('Không thể tạo hình ảnh báo cáo (dữ liệu trống hoặc thiết bị không hỗ trợ).', 'warning');
@@ -2204,6 +2432,7 @@ export const exportDailyReportBundle = async ({
         img2,
         img3,
         img4,
+        img5,
         combinedImg,
         itemsToExport,
         dateStr,
@@ -2216,7 +2445,7 @@ export const exportDailyReportBundle = async ({
     const shareResult = await downloadOrShareMultipleImages({
       items: itemsToExport,
       title: `Trọn bộ ${itemsToExport.length} ảnh báo cáo ngày ${dateStr}`,
-      text: `Báo cáo công nợ, khách chưa lên đơn, đơn trùng và nhập hàng NCC ngày ${dateStr}`,
+      text: `Báo cáo công nợ, khách chưa lên đơn, đơn trùng, nhập hàng NCC và nhà hàng chưa ký nhận ngày ${dateStr}`,
     });
 
     return {
@@ -2226,6 +2455,7 @@ export const exportDailyReportBundle = async ({
       img2,
       img3,
       img4,
+      img5,
       combinedImg,
       itemsToExport,
     };
