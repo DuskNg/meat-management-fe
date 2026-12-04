@@ -1698,8 +1698,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                   onPress={() => setActiveTab('month')}
                   activeOpacity={0.7}
                 >
-                  <Text style={[styles.tabButtonText, activeTab === 'month' && styles.activeTabButtonText]}>
-                    📸 Bảng kê (Ảnh)
+                  <Text style={[styles.tabButtonText, activeTab === 'month' && styles.activeTabButtonText]} numberOfLines={1}>
+                    📸 Bảng kê
                   </Text>
                 </TouchableOpacity>
 
@@ -1708,8 +1708,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                   onPress={() => handleSwitchToVolumeTab()}
                   activeOpacity={0.7}
                 >
-                  <Text style={[styles.tabButtonText, activeTab === 'volume' && styles.activeTabButtonText]}>
-                    🥩 Xuất sản lượng
+                  <Text style={[styles.tabButtonText, activeTab === 'volume' && styles.activeTabButtonText]} numberOfLines={1}>
+                    🥩 Sản lượng
                   </Text>
                 </TouchableOpacity>
 
@@ -1723,8 +1723,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={[styles.tabButtonText, activeTab === 'day' && styles.activeTabButtonText]}>
-                    💬 Theo ngày (Tin nhắn)
+                  <Text style={[styles.tabButtonText, activeTab === 'day' && styles.activeTabButtonText]} numberOfLines={1}>
+                    💬 Tin nhắn
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -2271,6 +2271,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                           onChange={(newFrom) => handleDateRangeChange(newFrom, toDate)}
                           placeholder="DD/MM/YYYY"
                           allowFuture={true}
+                          compact={true}
+                          style={styles.compactDatePicker}
                         />
                       </View>
                       <View style={styles.dateArrowWrap}>
@@ -2283,6 +2285,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                           onChange={(newTo) => handleDateRangeChange(fromDate, newTo)}
                           placeholder="DD/MM/YYYY"
                           allowFuture={true}
+                          compact={true}
+                          style={styles.compactDatePicker}
                         />
                       </View>
                     </View>

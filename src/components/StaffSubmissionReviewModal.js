@@ -101,14 +101,20 @@ export const TRUONG_HOANG_PATTERNS = [
   /bep\s*tong/i,
 ];
 
-// Helper kiểm tra một khách hàng có thuộc nhóm yêu cầu theo dõi ký nhận (tích requireSignature hoặc Nhóm Trường Hoàng)
-export const isTruongHoangBranch = (customer, dynamicSet = null) => {
+// Helper kiểm tra khách hàng có THỰC SỰ thuộc Nhóm Trường Hoàng không (không gồm khách riêng tự tích requireSignature)
+export const isActualTruongHoangGroup = (customer, dynamicSet = null) => {
   if (!customer) return false;
-  if (customer.requireSignature) return true;
   if (dynamicSet && customer.id && dynamicSet.has(customer.id)) return true;
   const nameClean = removeDiacritics(customer.name || '').toLowerCase().trim();
   if (!nameClean) return false;
   return TRUONG_HOANG_PATTERNS.some((pattern) => pattern.test(nameClean));
+};
+
+// Helper kiểm tra một khách hàng có thuộc diện theo dõi ký nhận không (tích requireSignature hoặc Nhóm Trường Hoàng)
+export const isTruongHoangBranch = (customer, dynamicSet = null) => {
+  if (!customer) return false;
+  if (customer.requireSignature) return true;
+  return isActualTruongHoangGroup(customer, dynamicSet);
 };
 
 /**
@@ -555,7 +561,7 @@ const InvoiceReviewCard = React.memo(
                       </Text>
                       <View style={[styles.truongHoangTag, card.isSigned && styles.truongHoangTagChecked]}>
                         <Text style={[styles.truongHoangTagText, card.isSigned && styles.truongHoangTagTextChecked]}>
-                          Trường Hoàng
+                          {isActualTruongHoangGroup(card.customer) ? 'Trường Hoàng' : 'Ký nhận'}
                         </Text>
                       </View>
                     </TouchableOpacity>

@@ -21,7 +21,7 @@ import { COLORS, FONTS, SHADOWS } from '../theme';
 import { API_HOST, resolveMediaUrl } from '../api/client';
 import { showGlobalToast } from '../store/toastStore';
 import { isMobileDevice } from '../utils/imageShareHelper';
-import { isTruongHoangBranch } from './StaffSubmissionReviewModal';
+import { isTruongHoangBranch, isActualTruongHoangGroup } from './StaffSubmissionReviewModal';
 
 // Helper định dạng tiền VNĐ
 const formatCurrency = (amount) =>
@@ -1090,7 +1090,7 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
                             </Text>
                             <View style={[styles.truongHoangTag, currentCard.isSigned && styles.truongHoangTagChecked]}>
                               <Text style={[styles.truongHoangTagText, currentCard.isSigned && styles.truongHoangTagTextChecked]}>
-                                Trường Hoàng
+                                {isActualTruongHoangGroup(currentCard.customer, truongHoangCustIds) ? 'Trường Hoàng' : 'Ký nhận'}
                               </Text>
                             </View>
                           </TouchableOpacity>
