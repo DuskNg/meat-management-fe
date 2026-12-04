@@ -431,15 +431,15 @@ export const generateDailyDebtImage = ({ selectedDate, transactions, payments })
 
     const totalEntriesCount = sortedCustomers.reduce((sum, c) => sum + c.entries.length, 0);
 
-    // ─── THIẾT KẾ BẢNG VẼ CANVAS CHUẨN ĐỒ HỌA CAO CẤP (PREMIUM INVOICE NHƯ ẢNH 2) ───
-    const startX = 36;
+    // ─── THIẾT KẾ BẢNG VẼ CANVAS CHUẨN ĐỒ HỌA CAO CẤP (ĐỒNG BỘ CHỐNG DẢI ĐEN 2 BÊN TRÊN MOBILE) ───
+    const startX = 20;
     // Cột: [Khách hàng: 130px, Tên hàng: 220px, SL (KG): 65px, Đơn giá: 95px, Thành tiền: 130px]
     const colWidths = [130, 220, 65, 95, 130];
     const panelWidth = colWidths.reduce((a, b) => a + b, 0); // 640px
-    const panelGap = 16;
+    const panelGap = 14;
 
-    // Nếu > 10 khách hàng thì tự động chia đôi thành 2 cột bảng (trái/phải)
-    const isSplit = sortedCustomers.length > 10;
+    // Nếu > 8 khách hoặc tổng > 26 dòng thì tự động chia đôi thành 2 cột bảng song song cho cân đối trên điện thoại
+    const isSplit = sortedCustomers.length >= 2 && (sortedCustomers.length > 8 || totalEntriesCount > 26);
     const canvasWidth = isSplit ? (startX * 2 + panelWidth * 2 + panelGap) : (startX * 2 + panelWidth);
 
     let leftCustomers = [];

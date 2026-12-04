@@ -1163,11 +1163,13 @@ const drawInvoiceSinglePage = (
   }
 ) => {
   if (typeof document === 'undefined') return null;
-  const startX = 36;
+  const startX = 20;
   const colWidths = [74, 191, 63, 98, 134]; // Tổng chiều rộng 1 panel: 560px
   const panelWidth = colWidths.reduce((a, b) => a + b, 0);
-  const panelGap = 16;
-  const isSplit = Boolean(allowTwoColumns && pageDays.length > 10);
+  const panelGap = 14;
+  // Tự động chia 2 cột song song khi trang có quá nhiều dòng (> 26 dòng hoặc > 8 ngày) để tránh ảnh dài thượt bị 2 vệt đen to 2 bên trên điện thoại
+  const totalPageEntries = pageDays.reduce((sum, d) => sum + (d.entries?.length || 1), 0);
+  const isSplit = Boolean(allowTwoColumns && pageDays.length >= 2 && (pageDays.length > 8 || totalPageEntries > 26));
   const canvasWidth = isSplit ? (startX * 2 + panelWidth * 2 + panelGap) : (startX * 2 + panelWidth);
 
   let leftDays = pageDays;
@@ -1739,7 +1741,7 @@ const drawInvoicePages = (
       pageNo: idx + 1,
       pageCount: pages.length,
       isSummaryPage: false,
-      allowTwoColumns: false,
+      allowTwoColumns: true,
     });
     if (pageUrl) urls.push(pageUrl);
   });
