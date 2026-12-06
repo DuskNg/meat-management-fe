@@ -1353,7 +1353,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
       if (totalPaymentInMonth > 0) {
         csvContent += `,,,,TIỀN ĐÃ THANH TOÁN,-${totalPaymentInMonth}\r\n`;
       }
-      csvContent += `,,,,CÒN LẠI PHẢI THU${filterRangeStr ? ` (${filterRangeStr})` : ''},${Math.max(0, totalDebtInMonth - totalReturnInMonth - totalPaymentInMonth)}\r\n`;
+      const netRemainingCsv = Math.round(totalDebtInMonth - totalReturnInMonth - totalPaymentInMonth);
+      csvContent += `,,,,${netRemainingCsv < 0 ? 'KHÁCH TRẢ THỪA' : 'CÒN LẠI PHẢI THU'}${filterRangeStr ? ` (${filterRangeStr})` : ''},${Math.abs(netRemainingCsv)}\r\n`;
       if (!isFull) {
         csvContent += `,,,,TỔNG CÔNG NỢ CẢ THÁNG (Tháng ${selectedMonth}),${totalWholeMonthDebt}\r\n`;
       }

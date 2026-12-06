@@ -740,8 +740,8 @@ export const buildExportDayGroupsWithFIFO = ({
     wholeMonthPayment = totalPaymentAmount;
   }
 
-  const wholeMonthDebt = Math.max(0, wholeMonthMeat - wholeMonthReturn - wholeMonthPayment);
-  const finalDebt = Math.max(0, totalMeatAmount - totalReturnAmount - totalPaymentAmount);
+  const wholeMonthDebt = Math.round(wholeMonthMeat - wholeMonthReturn - wholeMonthPayment);
+  const finalDebt = Math.round(totalMeatAmount - totalReturnAmount - totalPaymentAmount);
 
   // Sắp xếp các ngày thanh toán theo trình tự thời gian
   const sortedPayDates = Array.from(paymentDatesSet).sort((a, b) => {

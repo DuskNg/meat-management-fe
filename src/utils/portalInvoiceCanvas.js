@@ -986,14 +986,24 @@ const buildInvoiceRows = (
     paidBreakdownNote = `(khách trả ${formatCurrency(totalCashPaidInPeriodRaw)}${sameLabel}, đã bù ${formatJoinList(outItems)})`;
   }
 
-  // Số tiền ĐÃ THANH TOÁN hiển thị: bằng tổng tiền thực tế đã phân bổ cho các ngày trong kỳ lọc
-  const displayTotalPaid = totalPaidForPeriod;
+  // Tính phần tiền khách thanh toán THỪA trong kỳ (chưa phân bổ hết vào các ngày nợ) để hiển thị đầy đủ trên Portal & Ảnh xuất
+  let unallocatedSurplusInPeriod = 0;
+  sortedCashPayments.forEach((pm) => {
+    const isPmInPeriod = (!fromD || pm.paidAt >= fromD) && (!toD || pm.paidAt <= toD);
+    if (isPmInPeriod && pm.remaining > 0) {
+      unallocatedSurplusInPeriod += pm.remaining;
+    }
+  });
+
+  // Số tiền ĐÃ THANH TOÁN hiển thị: tổng tiền đã phân bổ cho các ngày trong kỳ + phần trả thừa trong kỳ (nếu có)
+  const displayTotalPaid = Math.round(totalPaidForPeriod + unallocatedSurplusInPeriod);
   // Tính phụ phí +5% trên (Tổng tiền hàng - Tiền hàng trả về) nếu khách hàng bật tùy chọn addExtra5Percent
   const shouldAdd5Percent = Boolean(
     addExtra5Percent || (branchList && branchList.length === 1 && branchList[0]?.addExtra5Percent)
   );
   const surcharge5Percent = shouldAdd5Percent ? Math.round(netPeriodAmount * 0.05) : 0;
-  const finalDebt = Math.max(0, netPeriodAmount + surcharge5Percent - displayTotalPaid);
+  // Giữ nguyên giá trị âm nếu khách thanh toán thừa (< 0) để hiển thị rõ "KHÁCH TRẢ THỪA"
+  const finalDebt = Math.round(netPeriodAmount + surcharge5Percent - displayTotalPaid);
 
   // Tập hợp danh sách các khoản thanh toán cấu thành nên số tiền ĐÃ THANH TOÁN của kỳ
   const paidDetailsMap = new Map();
@@ -1018,6 +1028,31 @@ const buildInvoiceRows = (
       const item = paidDetailsMap.get(pKey);
       item.amount += pa.amount;
     });
+  });
+
+  // Bổ sung phần tiền trả thừa (pm.remaining > 0) trong kỳ vào chi tiết các đợt thanh toán để khớp 100% với displayTotalPaid
+  sortedCashPayments.forEach((pm) => {
+    const isPmInPeriod = (!fromD || pm.paidAt >= fromD) && (!toD || pm.paidAt <= toD);
+    if (isPmInPeriod && pm.remaining > 0) {
+      const pKey = pm.id || `${pm.paidAt ? pm.paidAt.getTime() : ''}_${pm.amount}`;
+      if (!paidDetailsMap.has(pKey)) {
+        const dd = String(pm.paidAt.getDate()).padStart(2, '0');
+        const mm = String(pm.paidAt.getMonth() + 1).padStart(2, '0');
+        const yyyy = pm.paidAt.getFullYear();
+        paidDetailsMap.set(pKey, {
+          id: pKey,
+          paidAt: pm.paidAt,
+          actualPaidDateKey: pm.actualPaidDateKey || '',
+          displayDate: `${dd}/${mm}/${yyyy}`,
+          amount: 0,
+          totalPaymentAmount: pm.amount,
+          note: pm.note || '',
+          targetDateKey: '',
+          targetDateObj: null,
+        });
+      }
+      paidDetailsMap.get(pKey).amount += pm.remaining;
+    }
   });
 
   // Nếu paidDetailsMap rỗng nhưng có tổng tiền đã trả và có các giao dịch trả tiền trong kỳ lọc
@@ -1606,19 +1641,20 @@ const drawInvoiceSinglePage = (
     curSummaryY += thisBoxHeight;
   }
 
-  // 4. Còn lại phải thu
-  ctx.fillStyle = '#EFF6FF';
+  // 4. Còn lại phải thu (hoặc Khách trả thừa nếu finalDebt < 0)
+  const isOverpaidFinal = (totals.finalDebt || 0) < 0;
+  ctx.fillStyle = isOverpaidFinal ? '#F0F9FF' : '#EFF6FF';
   ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-  ctx.strokeStyle = '#93C5FD';
+  ctx.strokeStyle = isOverpaidFinal ? '#7DD3FC' : '#93C5FD';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
-  ctx.fillStyle = '#1E3A8A';
+  ctx.fillStyle = isOverpaidFinal ? '#0369A1' : '#1E3A8A';
   ctx.font = 'bold 14.5px Arial, sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText('CÒN LẠI PHẢI THU:', summaryStartX + summaryColLeft, curSummaryY + summaryRowHeight / 2);
-  ctx.fillStyle = totals.finalDebt > 0 ? '#DC2626' : '#059669';
+  ctx.fillText(isOverpaidFinal ? 'KHÁCH TRẢ THỪA:' : 'CÒN LẠI PHẢI THU:', summaryStartX + summaryColLeft, curSummaryY + summaryRowHeight / 2);
+  ctx.fillStyle = isOverpaidFinal ? '#0369A1' : (totals.finalDebt > 0 ? '#DC2626' : '#059669');
   ctx.font = 'bold 20px Arial, sans-serif';
-  ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(totals.finalDebt)} đ`, summaryStartX + panelWidth - 12, curSummaryY + summaryRowHeight / 2);
+  ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(Math.abs(totals.finalDebt || 0))} đ`, summaryStartX + panelWidth - 12, curSummaryY + summaryRowHeight / 2);
   }
 
   return canvas.toDataURL('image/png');

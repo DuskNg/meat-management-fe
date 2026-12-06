@@ -163,12 +163,7 @@ const PaymentModal = forwardRef(({ customerId, onRefresh }, ref) => {
       return;
     }
 
-    // Validate không cho phép vượt quá tổng nợ của tháng
-    if (maxAmount !== null && payAmount > maxAmount) {
-      setError(`Số tiền trả nợ không được vượt quá tổng nợ của tháng là ${formatCurrency(maxAmount)}.`);
-      isSubmittingRef.current = false;
-      return;
-    }
+    // Cho phép khách thanh toán vượt quá số nợ hiện tại (phần trả thừa sẽ ghi nhận số dư âm để tự động cấn trừ các đơn sau)
 
     const isoDate = parseDateString(dateStr);
     if (!isoDate) {
@@ -245,6 +240,13 @@ const PaymentModal = forwardRef(({ customerId, onRefresh }, ref) => {
               }}
               placeholder="Ví dụ: 500"
             />
+
+            {/* Gợi ý minh bạch khi khách thanh toán vượt số nợ hiện tại (trả thừa / ứng trước) */}
+            {maxAmount !== null && amountVND > maxAmount && (
+              <Text style={{ fontSize: 12.5, color: '#0369A1', fontWeight: '600', marginTop: 6, backgroundColor: '#F0F9FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#BAE6FD' }}>
+                💰 Khách thanh toán thừa {formatCurrency(amountVND - maxAmount)} (tự động ghi nhận trả thừa để cấn trừ đơn sau)
+              </Text>
+            )}
 
             {/* Các nút bấm điền nhanh số tiền chẵn */}
             <Text style={styles.subLabel}>Bấm chọn nhanh số tiền chẵn:</Text>

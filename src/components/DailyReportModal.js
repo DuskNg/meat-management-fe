@@ -173,6 +173,22 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
     return false;
   };
 
+  // Helper in đậm phần số cân (VD: 6.6kg, 14.2kg, 20kg...) để chủ buôn đối soát nhanh
+  const renderDetailsWithBoldWeight = (text) => {
+    if (!text || typeof text !== 'string') return text;
+    const parts = text.split(/(\d+(?:[.,]\d+)?\s*kg)/gi);
+    if (parts.length === 1) return text;
+    return parts.map((part, idx) =>
+      /^\d+(?:[.,]\d+)?\s*kg$/i.test(part) ? (
+        <Text key={idx} style={{ fontWeight: '800', color: '#0F172A' }}>
+          {part}
+        </Text>
+      ) : (
+        part
+      )
+    );
+  };
+
   // Chuẩn hóa hiển thị ghi chú đơn trả/nhập hàng (kể cả dữ liệu cũ "[Trả lại hàng] 2.7kg Bắp bò (675.000) - NHẬP HÀNG" -> "[NHẬP] 2.7kg Bắp bò x 250")
   const formatReturnOrImportDisplayNote = (rawNote) => {
     const trimNote = (rawNote || '').trim();
@@ -2919,7 +2935,8 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
                       {displayDetails ? (
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={[styles.itemDetails, { flex: 1 }]} numberOfLines={2}>
-                    {isDebt ? `🥩 ${displayDetails}` : isReturnItem ? `↩️ ${displayDetails}` : `💵 ${displayDetails}`}
+                    {isDebt ? '🥩 ' : isReturnItem ? '↩️ ' : '💵 '}
+                    {renderDetailsWithBoldWeight(displayDetails)}
                   </Text>
                 </View>
               ) : null}

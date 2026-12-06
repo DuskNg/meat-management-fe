@@ -204,9 +204,11 @@ const InvoiceReviewCard = React.memo(
   }) => {
     // Trạng thái theo dõi lỗi tải video để hiện khung fallback thay vì màn hình đen 0:00
     const [videoError, setVideoError] = useState(false);
+    const [useDirectCloudVideo, setUseDirectCloudVideo] = useState(false);
     const [videoRetryKey, setVideoRetryKey] = useState(0);
     const [isSyncingVideo, setIsSyncingVideo] = useState(false);
     const [isMissingFile, setIsMissingFile] = useState(false);
+    const isCloudVideoUrl = Boolean(sub?.fileUrl && /^https?:\/\//i.test(sub.fileUrl));
 
     // Tính tổng tiền của thẻ này một cách độc lập
     const cardTotal = useMemo(() => {
@@ -269,7 +271,7 @@ const InvoiceReviewCard = React.memo(
               <View style={styles.cardVideoWrap}>
                 {videoError ? (
                   <View style={styles.videoErrorBox}>
-                    {isMissingFile ? (
+                    {isMissingFile && !isCloudVideoUrl ? (
                       <View style={{ alignItems: 'center', paddingHorizontal: 6 }}>
                         <Text style={{ fontSize: 26 }}>🎬</Text>
                         <Text style={{ color: '#F8FAFC', fontSize: 11.5, fontWeight: 'bold', marginTop: 4, textAlign: 'center' }}>
@@ -284,14 +286,22 @@ const InvoiceReviewCard = React.memo(
                       </View>
                     ) : (
                       <>
-                        <Text style={{ fontSize: 24 }}>⏳</Text>
+                        <Text style={{ fontSize: 24 }}>{isCloudVideoUrl ? '🎬' : '⏳'}</Text>
                         <Text style={{ color: '#F1F5F9', fontSize: 11, fontWeight: '600', marginTop: 4, textAlign: 'center' }}>
-                          Đang đồng bộ video lên đám mây...
+                          {isCloudVideoUrl ? 'Video trên đám mây chưa kịp tải...' : 'Đang đồng bộ video lên đám mây...'}
                         </Text>
                         <TouchableOpacity
                           style={styles.btnRetryVideo}
                           disabled={isSyncingVideo}
                           onPress={async () => {
+                            // Nếu video đã có sẵn link đám mây R2 (https://) -> thử phát trực tiếp từ R2 không qua proxy Render
+                            if (isCloudVideoUrl) {
+                              setUseDirectCloudVideo(true);
+                              setVideoError(false);
+                              setIsMissingFile(false);
+                              setVideoRetryKey((k) => k + 1);
+                              return;
+                            }
                             setIsSyncingVideo(true);
                             try {
                               const res = await api.post(`/staff-submissions/${sub.id}/sync-cloud`);
@@ -330,12 +340,17 @@ const InvoiceReviewCard = React.memo(
                   </View>
                 ) : typeof window !== 'undefined' && sub.fileUrl ? (
                   <video
-                    key={`${sub.id}_${videoRetryKey}`}
-                    src={resolveMediaUrl(sub.fileUrl)}
+                    key={`${sub.id}_${useDirectCloudVideo ? 'direct' : 'proxy'}_${videoRetryKey}`}
+                    src={useDirectCloudVideo ? sub.fileUrl : resolveMediaUrl(sub.fileUrl)}
                     controls
                     preload="metadata"
                     playsInline
                     onError={() => {
+                      // Nếu lỗi qua proxy Render mà video đã nằm trên R2 -> tự động chuyển sang phát thẳng link R2 (hỗ trợ CORS & Range 206)
+                      if (!useDirectCloudVideo && isCloudVideoUrl) {
+                        setUseDirectCloudVideo(true);
+                        return;
+                      }
                       setVideoError(true);
                     }}
                     style={{
@@ -3046,11 +3061,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
       let res = preloadedSubRes;
       if (!res) {
         const params = {};
-        if (filterStatus === 'APPROVED') {
-          params.status = 'APPROVED';
-        } else if (filterStatus === 'UNPROCESSED') {
-          params.status = 'READY_FOR_REVIEW';
-        }
+        // Luôn tải đủ danh sách đơn trong ngày để 3 tab (Tất cả / Chưa lên nợ / Đã lên nợ) hiển thị đúng số đếm và lọc tức thì phía client
         if (filterDate) {
           const [d, m, y] = filterDate.split('/');
           params.date = `${y}-${m}-${d}`;
@@ -3070,7 +3081,6 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
       }
       if (res?.data?.success) {
         const list = res.data.data || [];
-        setSubmissions(list);
         const effectiveCustList = (overrideCustList && overrideCustList.length > 0) ? overrideCustList : customers;
         const effectiveProdList = (overrideProdList && overrideProdList.length > 0) ? overrideProdList : products;
         const effectiveSupList = (overrideSupList && overrideSupList.length > 0) ? overrideSupList : suppliers;
@@ -3159,7 +3169,8 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
           setSupProductsMap(latestSupMap);
         }
 
-        // 3. Khởi tạo dữ liệu form với đầy đủ giá riêng đã được tải xong
+        // 3. Cập nhật đồng thời danh sách và dữ liệu form sau khi đã nạp đủ 100% bảng giá riêng (không bao giờ hiện thẻ trống hay sai giá riêng)
+        setSubmissions(list);
         initCardDataMap(list, effectiveCustList, effectiveProdList, latestCustMap, effectiveSupList, latestSupMap);
       }
     } catch (err) {
@@ -4729,8 +4740,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
 
       try {
         const subParams = {};
-        if (targetStatus === 'APPROVED') subParams.status = 'APPROVED';
-        else if (targetStatus === 'UNPROCESSED') subParams.status = 'READY_FOR_REVIEW';
+        // Luôn tải đủ đơn của ngày đang chọn để bộ đếm 3 tab luôn chuẩn và lọc Chưa lên nợ / Đã lên nợ tức thì
         if (filterDate) {
           const [d, m, y] = filterDate.split('/');
           subParams.date = `${y}-${m}-${d}`;
@@ -4753,7 +4763,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
     if (visible && !isOpenActionRef.current) {
       fetchSubmissions();
     }
-  }, [filterStatus, filterDate]);
+  }, [filterDate]);
 
   // Tự động cuộn lên đầu danh sách và reset phân trang hiển thị trên Mobile khi đổi bộ lọc hoặc mở lại modal
   useEffect(() => {
@@ -5178,7 +5188,16 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
             }
           }
         } catch (err) {
-          showGlobalToast('Không thể bỏ qua hóa đơn.', 'error');
+          // Nếu hóa đơn đã bị xóa từ trước (404) -> tự động gỡ khỏi giao diện để không kẹt nút Bỏ qua
+          if (err?.response?.status === 404) {
+            showGlobalToast('Hóa đơn này đã được xóa trước đó.', 'info');
+            setSubmissions((prev) => prev.filter((s) => s.id !== subId));
+            if (typeof onRejectedSuccess === 'function') {
+              onRejectedSuccess();
+            }
+            return;
+          }
+          showGlobalToast(err?.response?.data?.message || 'Không thể bỏ qua hóa đơn.', 'error');
         }
       },
     });
@@ -5271,15 +5290,21 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
     }
   };
 
-  // Lọc danh sách hóa đơn theo từ khóa tìm kiếm (tên khách, SĐT, người gửi, món thịt, tiền, note)
+  // Lọc danh sách hóa đơn theo tab trạng thái (Tất cả / Chưa lên nợ / Đã lên nợ) và từ khóa tìm kiếm
   const filteredSubmissions = useMemo(() => {
+    const statusFiltered = submissions.filter((sub) => {
+      if (filterStatus === 'UNPROCESSED') return sub.status !== 'APPROVED' && sub.status !== 'REJECTED';
+      if (filterStatus === 'APPROVED') return sub.status === 'APPROVED';
+      return sub.status !== 'REJECTED';
+    });
+
     if (!searchQuery || !searchQuery.trim()) {
-      return submissions;
+      return statusFiltered;
     }
     const qClean = removeDiacritics(searchQuery.trim().toLowerCase());
     const qDigits = searchQuery.replace(/\D/g, '');
 
-    return submissions.filter((sub) => {
+    return statusFiltered.filter((sub) => {
       const card = cardDataMap[sub.id];
 
       // 1. Tên khách hàng (đã chọn trong thẻ, hoặc tên lưu DB, hoặc AI nhận diện)
@@ -5323,7 +5348,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
 
       return false;
     });
-  }, [submissions, cardDataMap, searchQuery]);
+  }, [submissions, cardDataMap, searchQuery, filterStatus]);
 
   // Đếm số đơn hợp lệ sẵn sàng lưu hàng loạt
   const validBatchCount = useMemo(() => {

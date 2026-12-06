@@ -1086,10 +1086,21 @@ const CustomerDebtHistoryModal = forwardRef(({
               ) : null}
             </View>
             <View style={styles.compactDebtCol}>
-              <Text style={styles.compactDebtLabel}>Tổng nợ:</Text>
-              <Text style={styles.compactDebtValue}>
-                {formatCurrency(totalAllRemainingDebt)}
-              </Text>
+              {Number(customer.debt || 0) < 0 ? (
+                <>
+                  <Text style={[styles.compactDebtLabel, { color: '#0369A1' }]}>Trả thừa:</Text>
+                  <Text style={[styles.compactDebtValue, { color: '#0369A1' }]}>
+                    {formatCurrency(Math.abs(Number(customer.debt || 0)))}
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.compactDebtLabel}>Tổng nợ:</Text>
+                  <Text style={styles.compactDebtValue}>
+                    {formatCurrency(totalAllRemainingDebt)}
+                  </Text>
+                </>
+              )}
             </View>
           </View>
         )}

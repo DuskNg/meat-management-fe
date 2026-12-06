@@ -466,15 +466,8 @@ const BatchPaymentModal = forwardRef(({ onRefresh, currentUserId }, ref) => {
     );
   };
 
-  // Thay đổi số tiền thu nợ (giới hạn tối đa không vượt quá số nợ hiệu lực của khách)
-  const handleAmountChangeVND = (tempId, val, selectedCust) => {
-    const custDebt = getCustEffectiveDebt(selectedCust);
-    if (selectedCust && custDebt > 0 && val > custDebt) {
-      const maxVND = Math.round(custDebt);
-      handleUpdateRow(tempId, { amountVND: maxVND, amount: formatNumberString(maxVND.toString()) });
-      setError(`Số tiền thu của [${selectedCust.name}] tự động điều chỉnh về mức nợ tối đa là ${formatCurrency(custDebt)}.`);
-      return;
-    }
+  // Thay đổi số tiền thu nợ (cho phép khách thanh toán thừa vượt quá số nợ hiện tại)
+  const handleAmountChangeVND = (tempId, val) => {
     setError('');
     handleUpdateRow(tempId, { amountVND: val, amount: formatNumberString(val.toString()) });
   };
@@ -497,7 +490,7 @@ const BatchPaymentModal = forwardRef(({ onRefresh, currentUserId }, ref) => {
     return sum + getCustEffectiveDebt(cust);
   }, 0);
   const enteredLumpSum = parseNumberString(groupLumpSum);
-  const remainingGroupDebt = Math.max(0, activeGroupTotalDebt - totalBatchAmount);
+  const remainingGroupDebt = activeGroupTotalDebt - totalBatchAmount;
   const diffLumpSum = enteredLumpSum > 0 ? enteredLumpSum - totalBatchAmount : 0;
 
   // Lựa chọn dropdown nhóm
@@ -548,17 +541,7 @@ const BatchPaymentModal = forwardRef(({ onRefresh, currentUserId }, ref) => {
       return;
     }
 
-    // Kiểm tra không cho phép nhập số tiền vượt quá số nợ hiệu lực
-    for (const row of validRows) {
-      const cust = allCustomers.find((c) => c.id === row.selectedCustomerId) || customers.find((c) => c.id === row.selectedCustomerId);
-      const payAmount = parseNumberString(row.amount);
-      const custDebt = getCustEffectiveDebt(cust);
-      if (cust && custDebt > 0 && payAmount > custDebt) {
-        setError(`Số tiền thu của [${cust.name}] (${formatCurrency(payAmount)}) không được vượt quá số nợ (${formatCurrency(custDebt)}).`);
-        isSubmittingRef.current = false;
-        return;
-      }
-    }
+    // Cho phép khách thanh toán thừa vượt quá số nợ hiện tại (không chặn payAmount > custDebt)
 
     setError('');
     setLoading(true);
@@ -781,7 +764,18 @@ const BatchPaymentModal = forwardRef(({ onRefresh, currentUserId }, ref) => {
                 }}
               >
                 <Text style={styles.allocResultText}>
-                  Còn lại: <Text style={[styles.allocResultBold, { color: COLORS.danger, textDecorationLine: remainingGroupDebt > 0 ? 'underline' : 'none' }]}>{formatCurrency(remainingGroupDebt)}</Text>
+                  {remainingGroupDebt < 0 ? 'Trả thừa: ' : 'Còn lại: '}
+                  <Text
+                    style={[
+                      styles.allocResultBold,
+                      {
+                        color: remainingGroupDebt < 0 ? '#0369A1' : (remainingGroupDebt > 0 ? COLORS.danger : '#059669'),
+                        textDecorationLine: remainingGroupDebt > 0 ? 'underline' : 'none',
+                      },
+                    ]}
+                  >
+                    {formatCurrency(Math.abs(remainingGroupDebt))}
+                  </Text>
                 </Text>
               </TouchableOpacity>
             </View>

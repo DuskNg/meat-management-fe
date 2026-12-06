@@ -920,61 +920,81 @@ export default function StaffSubmitScreen() {
       const [d, m, y] = selectedDate.split('/');
       const isoDate = `${y}-${m}-${d}`;
 
-      // 2. Xin cấp Presigned URL siêu nhẹ từ Backend để tải nhị phân thẳng lên Cloudflare R2
-      let directUploadEnabled = false;
-      let presignMap = new Map();
-      try {
-        const presignRes = await api.post(`/staff-submissions/public/presign/${token}`, {
-          files: preparedSuccess.map((p) => ({
-            clientId: p.item.id,
-            fileType: p.actualFileType,
-            contentType: p.contentType,
-            fileName: p.fileName,
-          })),
-        });
-        if (presignRes?.data?.success && presignRes?.data?.directUploadEnabled && Array.isArray(presignRes.data.data)) {
-          directUploadEnabled = true;
-          presignRes.data.data.forEach((signed) => {
-            if (signed?.clientId && signed?.uploadUrl && signed?.publicUrl) {
-              presignMap.set(signed.clientId, signed);
-            }
+      // 2. Tách các tệp đã tải lên R2 từ lượt trước (nếu người dùng bấm thử lại sau lỗi timeout) để tái sử dụng đúng publicUrl cũ, chống trùng lặp tuyệt đối
+      const alreadyOnR2List = [];
+      const needPresignList = [];
+      for (const p of preparedSuccess) {
+        if (p.item?.uploadedPublicUrl) {
+          alreadyOnR2List.push({
+            ...p,
+            publicUrl: p.item.uploadedPublicUrl,
           });
+        } else {
+          needPresignList.push(p);
         }
-      } catch (presignErr) {
-        // Nếu lỗi 400/403/404 (link bị khóa/sai token) thì dừng ngay; lỗi khác sẽ tự fallback an toàn
-        const status = presignErr.response?.status;
-        if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
-          throw presignErr;
-        }
-        console.warn('[DIRECT_R2_PRESIGN_WARN] Không xin được Presigned URL, chuyển nhánh fallback:', presignErr.message);
       }
 
-      const directUploadedList = [];
+      // Xin cấp Presigned URL siêu nhẹ từ Backend chỉ cho các tệp chưa lên R2
+      let directUploadEnabled = false;
+      let presignMap = new Map();
+      if (needPresignList.length > 0) {
+        try {
+          const presignRes = await api.post(`/staff-submissions/public/presign/${token}`, {
+            files: needPresignList.map((p) => ({
+              clientId: p.item.id,
+              fileType: p.actualFileType,
+              contentType: p.contentType,
+              fileName: p.fileName,
+            })),
+          });
+          if (presignRes?.data?.success && presignRes?.data?.directUploadEnabled && Array.isArray(presignRes.data.data)) {
+            directUploadEnabled = true;
+            presignRes.data.data.forEach((signed) => {
+              if (signed?.clientId && signed?.uploadUrl && signed?.publicUrl) {
+                presignMap.set(signed.clientId, signed);
+              }
+            });
+          }
+        } catch (presignErr) {
+          // Nếu lỗi 400/403/404 (link bị khóa/sai token) thì dừng ngay; lỗi khác sẽ tự fallback an toàn
+          const status = presignErr.response?.status;
+          if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+            throw presignErr;
+          }
+          console.warn('[DIRECT_R2_PRESIGN_WARN] Không xin được Presigned URL, chuyển nhánh fallback:', presignErr.message);
+        }
+      }
+
+      const directUploadedList = [...alreadyOnR2List];
       const fallbackNeededList = [];
 
       // 3. Tải thẳng nhị phân song song lên Cloudflare R2 (0% RAM và 0% băng thông trên Render)
-      if (directUploadEnabled && presignMap.size > 0) {
-        await Promise.all(
-          preparedSuccess.map(async (p) => {
-            const signed = presignMap.get(p.item.id);
-            if (!signed) {
-              fallbackNeededList.push(p);
-              return;
-            }
-            try {
-              await putBinaryToR2(signed.uploadUrl, p.binaryBlob, signed.contentType || p.contentType);
-              directUploadedList.push({
-                ...p,
-                publicUrl: signed.publicUrl,
-              });
-            } catch (r2Err) {
-              console.warn('[DIRECT_R2_PUT_WARN] PUT trực tiếp R2 thất bại, tự động chuyển nhánh fallback:', r2Err.message);
-              fallbackNeededList.push(p);
-            }
-          })
-        );
-      } else {
-        fallbackNeededList.push(...preparedSuccess);
+      if (needPresignList.length > 0) {
+        if (directUploadEnabled && presignMap.size > 0) {
+          await Promise.all(
+            needPresignList.map(async (p) => {
+              const signed = presignMap.get(p.item.id);
+              if (!signed) {
+                fallbackNeededList.push(p);
+                return;
+              }
+              try {
+                await putBinaryToR2(signed.uploadUrl, p.binaryBlob, signed.contentType || p.contentType);
+                // Lưu lại publicUrl vào item để nếu commit bị timeout phải thử lại thì dùng lại đúng URL này (Backend sẽ chống trùng 100%)
+                p.item.uploadedPublicUrl = signed.publicUrl;
+                directUploadedList.push({
+                  ...p,
+                  publicUrl: signed.publicUrl,
+                });
+              } catch (r2Err) {
+                console.warn('[DIRECT_R2_PUT_WARN] PUT trực tiếp R2 thất bại, tự động chuyển nhánh fallback:', r2Err.message);
+                fallbackNeededList.push(p);
+              }
+            })
+          );
+        } else {
+          fallbackNeededList.push(...needPresignList);
+        }
       }
 
       const savedSubmissions = [];
@@ -1047,18 +1067,32 @@ export default function StaffSubmitScreen() {
           }
         });
 
-        // Đưa trực tiếp các hóa đơn vừa gửi lên đầu danh sách Đã gửi hôm nay
-        setHistorySubmissions((prev) => [...[...savedSubmissions].reverse(), ...prev]);
+        // Đưa trực tiếp các hóa đơn vừa gửi lên đầu danh sách Đã gửi hôm nay (chống trùng theo id và fileUrl)
+        setHistorySubmissions((prev) => {
+          const seenIds = new Set();
+          const seenUrls = new Set();
+          const merged = [];
+          for (const sub of [...[...savedSubmissions].reverse(), ...prev]) {
+            if (!sub) continue;
+            if (sub.id && seenIds.has(sub.id)) continue;
+            if (sub.fileUrl && seenUrls.has(sub.fileUrl)) continue;
+            if (sub.id) seenIds.add(sub.id);
+            if (sub.fileUrl) seenUrls.add(sub.fileUrl);
+            merged.push(sub);
+          }
+          return merged;
+        });
 
         // Xóa khỏi hàng đợi đang tải + kiểm tra hoàn thành toàn bộ
         const doneIdSet = new Set(succeededItemList.map((p) => p.item.id));
         setUploadQueue((prev) => {
           const updated = prev.filter((it) => !doneIdSet.has(it.id));
-          // Kiểm tra nếu không còn file nào đang chờ/đang gửi → toast tổng kết (bọc setTimeout để không setState trong render phase)
+          // Kiểm tra nếu không còn file nào đang chờ/đang gửi → toast tổng kết & đồng bộ lại số đếm chuẩn từ DB
           const stillActive = updated.some((it) => it.status === 'QUEUED' || it.status === 'UPLOADING');
           if (!stillActive) {
             const errorCount = updated.filter((it) => it.status === 'ERROR').length;
             setTimeout(() => {
+              fetchHistory(selectedDate);
               if (errorCount === 0) {
                 showGlobalToast(
                   '✅ Đã gửi tất cả ảnh/video hóa đơn thành công! Chủ buôn sẽ xem và duyệt sớm nhé.',

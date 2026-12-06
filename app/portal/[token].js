@@ -1052,7 +1052,7 @@ export default function PortalScreen() {
       }
     });
 
-    const finalDebt = Math.max(0, filteredTotalMeat - filteredTotalReturn - filteredTotalPaid);
+    const finalDebt = Math.round(filteredTotalMeat - filteredTotalReturn - filteredTotalPaid);
 
     return {
       sortedDays: filteredDays,
@@ -2407,12 +2407,20 @@ export default function PortalScreen() {
             <View style={styles.debtCardCompact}>
               <View style={styles.debtCardMainRow}>
                 <View style={styles.debtTitleAndAmount}>
-                  <Text style={styles.debtCardLabel}>
-                    TỔNG NỢ CÁC THÁNG:
-                  </Text>
-                  <Text style={styles.debtMainAmount}>
-                    {formatCurrency(portalData?.summary?.totalDebt || portalData?.summary?.debt || 0)}
-                  </Text>
+                  {(() => {
+                    const summaryTotalDebt = portalData?.summary?.totalDebt ?? portalData?.summary?.debt ?? 0;
+                    const isOverpaidAll = summaryTotalDebt < 0;
+                    return (
+                      <>
+                        <Text style={[styles.debtCardLabel, isOverpaidAll && { color: '#0369A1' }]}>
+                          {isOverpaidAll ? 'KHÁCH TRẢ THỪA:' : 'TỔNG NỢ CÁC THÁNG:'}
+                        </Text>
+                        <Text style={[styles.debtMainAmount, isOverpaidAll && { color: '#0369A1' }]}>
+                          {formatCurrency(Math.abs(summaryTotalDebt))}
+                        </Text>
+                      </>
+                    );
+                  })()}
                 </View>
 
                 <View style={styles.debtCardRightActions}>
@@ -3116,17 +3124,28 @@ export default function PortalScreen() {
                         )}
 
                         <View style={[styles.invSumRow, styles.invSumFinalRow]}>
-                          <Text style={styles.invSumFinalLabel}>TỔNG NỢ KỲ:</Text>
+                          <Text
+                            style={[
+                              styles.invSumFinalLabel,
+                              displayInvoiceData.totals.finalDebt < 0 && { color: '#0369A1' },
+                            ]}
+                          >
+                            {displayInvoiceData.totals.finalDebt < 0 ? 'KHÁCH TRẢ THỪA:' : 'TỔNG NỢ KỲ:'}
+                          </Text>
                           <Text
                             style={[
                               styles.invSumFinalValue,
                               {
                                 color:
-                                  displayInvoiceData.totals.finalDebt > 0 ? '#DC2626' : '#059669',
+                                  displayInvoiceData.totals.finalDebt < 0
+                                    ? '#0369A1'
+                                    : displayInvoiceData.totals.finalDebt > 0
+                                      ? '#DC2626'
+                                      : '#059669',
                               },
                             ]}
                           >
-                            {formatCurrency(displayInvoiceData.totals.finalDebt)}
+                            {formatCurrency(Math.abs(displayInvoiceData.totals.finalDebt || 0))}
                           </Text>
                         </View>
                       </Animated.View>
