@@ -3220,6 +3220,29 @@ export default function PortalScreen() {
         onRefresh={() => {
           fetchPortalData(selectedCustomerId, sessionToken, true);
         }}
+        onInspectAuditDate={(payload) => {
+          // Mở pop-up xem chi tiết hóa đơn (ảnh/video + bảng số liệu + nút Sửa) của đúng ngày lệch giá
+          const allDays = invoiceData?.sortedDays || displayInvoiceData?.sortedDays || [];
+          const targetDay = allDays.find(
+            (d) =>
+              (payload?.fullDateStr && d.dateKey === payload.fullDateStr) ||
+              (payload?.dateStr && (d.displayDate === payload.dateStr || d.dateKey?.startsWith(payload.dateStr)))
+          );
+          if (targetDay) {
+            const targetBranchName = isChain && !selectedCustomerId ? payload?.customerName : null;
+            openDayInvoice(targetDay, targetBranchName);
+          } else {
+            // Dự phòng nếu ngày lệch nằm ngoài khung ngày đang lọc -> mở thẳng tab Sửa đúng ngày đó
+            portalDebtActionModalRef.current?.open({
+              tab: 'HISTORY',
+              defaultCustomerId: payload?.customerId || selectedCustomerId,
+              editTarget: {
+                dateKey: payload?.fullDateStr,
+                customerName: payload?.customerName,
+              },
+            });
+          }
+        }}
         onClose={() => {
           // Tự động dọn sạch nếu trình duyệt vô tình autofill chuỗi '0000000000' vào ô tìm kiếm
           setSearchKeyword((prev) => (prev?.trim() === '0000000000' ? '' : prev));

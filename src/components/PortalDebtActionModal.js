@@ -19,6 +19,7 @@ import CustomSelect from './CustomSelect';
 import DatePickerInput from './DatePickerInput';
 import MoneyInput from './MoneyInput';
 import PopupModal from './PopupModal';
+import MonthlyPriceAuditModal from './MonthlyPriceAuditModal';
 import { showGlobalToast } from '../store/toastStore';
 import { cleanDisplayNote } from '../utils/cleanNote';
 import { COLORS } from '../theme';
@@ -81,7 +82,7 @@ const getWeekdayName = (dateVal) => {
   return weekdays[d.getDay()];
 };
 
-const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }, ref) => {
+const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose, onInspectAuditDate }, ref) => {
   const { width: windowWidth } = useWindowDimensions();
   const isWide = windowWidth >= 768;
 
@@ -143,15 +144,57 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
   const [activeSelect, setActiveSelect] = useState(null);
 
   const popupRef = useRef(null);
+  const monthlyPriceAuditRef = useRef(null);
+  // Key lưu phiên mở khóa PIN dùng chung cho tất cả Portal của cùng 1 Chủ buôn trên thiết bị này (hạn 30 ngày)
+  const OWNER_ACTION_TOKEN_KEY = 'portal_debt_action_owner_token';
 
-  // Đọc actionToken đã lưu từ SessionStorage nếu có
+  // Helper đọc token phiên mở khóa từ localStorage (ưu tiên phiên chung 30 ngày, fallback sessionStorage cũ)
+  const getSavedActionToken = () => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+    try {
+      return (
+        window.localStorage.getItem(OWNER_ACTION_TOKEN_KEY) ||
+        (token ? window.sessionStorage.getItem(`portal_debt_action_${token}`) : null)
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  // Helper lưu token phiên mở khóa dùng chung 30 ngày
+  const saveActionToken = (tok) => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !tok) return;
+    try {
+      window.localStorage.setItem(OWNER_ACTION_TOKEN_KEY, tok);
+      if (token) window.sessionStorage.setItem(`portal_debt_action_${token}`, tok);
+    } catch {}
+  };
+
+  // Helper xóa sạch phiên mở khóa (khi hết hạn, đổi PIN, hoặc chủ buôn bấm nút Khóa ngay)
+  const clearSavedActionToken = () => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    try {
+      window.localStorage.removeItem(OWNER_ACTION_TOKEN_KEY);
+      if (token) window.sessionStorage.removeItem(`portal_debt_action_${token}`);
+    } catch {}
+  };
+
+  // Chủ buôn chủ động bấm khóa phiên thao tác ngay lập tức (khi cho người khác mượn máy)
+  const handleManualLock = () => {
+    clearSavedActionToken();
+    setActionToken(null);
+    setIsUnlocked(false);
+    setPinInput('');
+    setPinError('');
+    showGlobalToast('🔒 Đã khóa phiên thao tác công nợ trên thiết bị này.', 'info');
+  };
+
+  // Đọc actionToken dùng chung đã lưu từ localStorage nếu có
   useEffect(() => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && token) {
-      const saved = window.sessionStorage.getItem(`portal_debt_action_${token}`);
-      if (saved) {
-        setActionToken(saved);
-        setIsUnlocked(true);
-      }
+    const saved = getSavedActionToken();
+    if (saved) {
+      setActionToken(saved);
+      setIsUnlocked(true);
     }
   }, [token]);
 
@@ -167,8 +210,8 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
         setActiveTab(options.tab);
       }
       pendingEditTargetRef.current = options.editTarget || null;
-      if (actionToken || (Platform.OS === 'web' && typeof window !== 'undefined' && window.sessionStorage.getItem(`portal_debt_action_${token}`))) {
-        const tok = actionToken || window.sessionStorage.getItem(`portal_debt_action_${token}`);
+      const tok = actionToken || getSavedActionToken();
+      if (tok) {
         setActionToken(tok);
         setIsUnlocked(true);
         fetchBootstrapData(tok, options.defaultCustomerId);
@@ -206,10 +249,8 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
       const tok = res.data?.actionToken;
       setActionToken(tok);
       setIsUnlocked(true);
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.sessionStorage.setItem(`portal_debt_action_${token}`, tok);
-      }
-      showGlobalToast('Xác thực mã PIN thành công!', 'success');
+      saveActionToken(tok);
+      showGlobalToast('Xác thực mã PIN thành công! Tự động nhớ phiên 30 ngày cho mọi Portal của bạn.', 'success');
       fetchBootstrapData(tok);
     } catch (err) {
       setPinError(err.response?.data?.message || 'Mã PIN bảo mật không chính xác. Vui lòng thử lại.');
@@ -269,9 +310,7 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
       if (err.response?.status === 401 || err.response?.status === 403) {
         setIsUnlocked(false);
         setActionToken(null);
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          window.sessionStorage.removeItem(`portal_debt_action_${token}`);
-        }
+        clearSavedActionToken();
       }
     } finally {
       setDataLoading(false);
@@ -612,7 +651,7 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
 
     try {
       setCreateSubmitting(true);
-      await axios.post(
+      const createRes = await axios.post(
         `${apiHost}/api/v1/portal/debt-action/create-debt/${token}`,
         {
           customerId: createCustomerId,
@@ -628,6 +667,10 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
 
       const totalAmt = itemsPayload.reduce((sum, it) => sum + (it.price * it.quantity), 0);
       showGlobalToast(`Đã lưu đơn nợ thành công (${formatCurrency(totalAmt)})!`, 'success');
+      // Nếu vừa nhập đơn ngày cuối tháng -> bật pop-up đối soát đồng bộ đơn giá cả tháng cho nhà hàng này
+      if (createRes?.data?.monthlyPriceAudit) {
+        monthlyPriceAuditRef.current?.open(createRes.data.monthlyPriceAudit);
+      }
       setCartItems([]);
       setQuickDebtAmount(0);
       setCreateNote('');
@@ -705,7 +748,7 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
       });
 
       const txDateObj = parseDDMMYYYY(editDate);
-      await axios.put(
+      const updateRes = await axios.put(
         `${apiHost}/api/v1/portal/debt-action/update-debt/${token}/${editingTx.id}`,
         {
           date: txDateObj.toISOString(),
@@ -718,6 +761,10 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
       );
 
       showGlobalToast('Cập nhật đơn nợ thành công!', 'success');
+      // Nếu vừa sửa đơn ngày cuối tháng -> bật pop-up đối soát đồng bộ đơn giá cả tháng cho nhà hàng này
+      if (updateRes?.data?.monthlyPriceAudit) {
+        monthlyPriceAuditRef.current?.open(updateRes.data.monthlyPriceAudit);
+      }
       setEditingTx(null);
       setEditItems([]);
       fetchBootstrapData(actionToken);
@@ -808,17 +855,39 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
         <View style={styles.modalView}>
           {/* HEADER CHUẨN BOTTOM-SHEET */}
           <View style={styles.header}>
-            <View style={styles.headerTitleWrap}>
+            <View style={[styles.headerTitleWrap, { flex: 1, minWidth: 0, marginRight: 6 }]}>
               <Text style={styles.headerIcon}>⚡</Text>
-              <Text style={styles.headerTitle}>QUẢN LÝ & THAO TÁC CÔNG NỢ</Text>
+              <Text style={[styles.headerTitle, { flexShrink: 1, fontSize: 15 }]} numberOfLines={1}>
+                QUẢN LÝ & THAO TÁC CÔNG NỢ
+              </Text>
             </View>
-            <TouchableOpacity
-              style={styles.closeBtn}
-              onPress={handleClose}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.closeBtnText}>✕</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {isUnlocked && (
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FEF2F2',
+                    borderWidth: 1,
+                    borderColor: '#FECACA',
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                  }}
+                  onPress={handleManualLock}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#DC2626' }}>🔒 Khóa</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.closeBtn}
+                onPress={handleClose}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.closeBtnText}>✕</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* MÀN HÌNH NHẬP MÃ PIN (NẾU CHƯA XÁC THỰC) */}
@@ -1865,8 +1934,17 @@ const PortalDebtActionModal = forwardRef(({ token, apiHost, onRefresh, onClose }
         />
       )}
 
-      {/* POPUP XÁC NHẬN ĐỘC LẬP TẦNG CAO NHẤT */}
+      {/* POPUP XÁC NHẬN & POPUP ĐỐI SOÁT GIÁ CUỐI THÁNG ĐỘC LẬP TẦNG CAO NHẤT */}
       <PopupModal ref={popupRef} />
+      <MonthlyPriceAuditModal
+        ref={monthlyPriceAuditRef}
+        onInspectDate={(payload) => {
+          setVisible(false);
+          if (typeof onInspectAuditDate === 'function') {
+            onInspectAuditDate(payload);
+          }
+        }}
+      />
     </>
   );
 });

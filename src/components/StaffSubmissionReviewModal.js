@@ -3970,11 +3970,15 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
             (noteClean && (noteClean.includes(sClean) || sClean.includes(noteClean)));
         })) || null;
 
-        // Khách hàng: Đối với đơn ĐÃ DUYỆT, lấy trực tiếp 100% khách hàng đã lưu, không chạy lại regex AI và không dùng isSavedContradictory
-        const savedCust = isApproved ? (sub.matchedCustomer || (sub.matchedCustomerId ? custList.find((c) => c.id === sub.matchedCustomerId) : null)) : null;
-        const matchedCust = isApproved
+        // Khách hàng: Đối với đơn ĐÃ DUYỆT, lấy trực tiếp 100% khách hàng đã lưu (bổ sung đầy đủ thuộc tính như requireSignature từ custList)
+        const rawSavedCust = isApproved ? (sub.matchedCustomer || (sub.matchedCustomerId ? custList.find((c) => c.id === sub.matchedCustomerId) : null)) : null;
+        const fullFromList = (rawSavedCust?.id && custList.find((c) => c.id === rawSavedCust.id)) || null;
+        const savedCust = rawSavedCust ? { ...rawSavedCust, ...(fullFromList || {}) } : null;
+        const rawMatchedCust = isApproved
           ? (savedCust || resolveCustomerForSub(sub, custList))
           : resolveCustomerForSub(sub, custList);
+        const matchedFullFromList = (rawMatchedCust?.id && custList.find((c) => c.id === rawMatchedCust.id)) || null;
+        const matchedCust = rawMatchedCust ? { ...rawMatchedCust, ...(matchedFullFromList || {}) } : null;
 
         // NẾU CÓ TỪ KHÓA NHẬP HÀNG:
         // - Khớp Nhà cung cấp trong DB -> Đơn nhập NCC (targetType = 'supplier', isImport = true)
