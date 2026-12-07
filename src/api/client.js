@@ -23,6 +23,37 @@ export const api = axios.create({
   timeout: 60000, // Hết hạn kết nối mặc định sau 60 giây (60000ms) để hỗ trợ gọi AI
 });
 
+// Bộ gom các request GET trùng lặp đang chạy song song (in-flight deduplication)
+// Ví dụ: khi 4 component cùng gọi GET /portal/manage/links trong 1 giây, chỉ gửi 1 request duy nhất lên Render và dùng chung kết quả
+const inFlightGetRequests = new Map();
+const rawApiGet = api.get.bind(api);
+
+const buildGetDedupKey = (url, config = {}) => {
+  if (!url || config.skipDedup || config.responseType) return null;
+  const params = config.params || {};
+  // Không gom nếu caller chủ động truyền cache-buster (_t) hoặc signal hủy riêng
+  if (params._t !== undefined || config.signal) return null;
+  const sortedParamKeys = Object.keys(params).sort();
+  const paramStr = sortedParamKeys.map((k) => `${k}=${JSON.stringify(params[k])}`).join('&');
+  return `${url}?${paramStr}`;
+};
+
+api.get = (url, config) => {
+  const key = buildGetDedupKey(url, config);
+  if (!key) {
+    return rawApiGet(url, config);
+  }
+  const existing = inFlightGetRequests.get(key);
+  if (existing) {
+    return existing;
+  }
+  const promise = rawApiGet(url, config).finally(() => {
+    inFlightGetRequests.delete(key);
+  });
+  inFlightGetRequests.set(key, promise);
+  return promise;
+};
+
 // Helper chuẩn hóa URL hình ảnh/video (tự động đính kèm API_HOST và chuyển hướng qua proxy stream cho Cloudflare R2)
 export const resolveMediaUrl = (url) => {
   if (!url) return '';
