@@ -396,8 +396,8 @@ ${numFmtsXml}
     <xf numFmtId="164" fontId="6" fillId="0" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="right"/>
     </xf>
-    <!-- 24: Hidden Solar Date Cell on Branch Subtotal Row (;;;, Subtle Dotted Bottom Line) -->
-    <xf numFmtId="165" fontId="4" fillId="0" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/>
+    <!-- 24: Visible Solar Date Cell on Branch Subtotal Row (Subtle Dotted Bottom Line) -->
+    <xf numFmtId="0" fontId="7" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1"/>
     <!-- 25: Hyperlink Cell - Normal Row (Blue Bold Underlined, Centered) -->
     <xf numFmtId="0" fontId="8" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">
       <alignment horizontal="center"/>

@@ -883,7 +883,19 @@ export default function DashboardScreen() {
     }
   };
 
-  // Tổng số mục thông báo hiển thị trên badge nút chuông header (đặt sau unbilledDeliveryData, unsignedDebtsData & supplierAnomaliesData để tránh TDZ)
+  // 1.8c. Tải danh sách nhân viên đến kỳ trả lương định kỳ theo ngày (ví dụ 10 ngày/lần)
+  const { data: salaryCycleDueResponse, refetch: refetchSalaryCycleDue } = useQuery({
+    queryKey: ['employees-salary-cycle-due'],
+    queryFn: async () => {
+      const response = await api.get('/employees/salary-cycle-due');
+      return response.data;
+    },
+    enabled: auth.hasPermission('canManageEmployees'),
+    staleTime: 60 * 1000,
+  });
+  const salaryCycleDueData = salaryCycleDueResponse?.data || { totalDueCount: 0, items: [] };
+
+  // Tổng số mục thông báo hiển thị trên badge nút chuông header (đặt sau unbilledDeliveryData, unsignedDebtsData, supplierAnomaliesData & salaryCycleDueData để tránh TDZ)
   const totalHeaderNotificationCount =
     dueNotifications.length +
     todayPriceSchedules.length +
@@ -892,6 +904,7 @@ export default function DashboardScreen() {
     (supplierAnomaliesData?.totalCount > 0 ? 1 : 0) +
     (todayPaymentsSummary.count > 0 ? 1 : 0) +
     (salaryReminderInfo.shouldShow ? 1 : 0) +
+    (salaryCycleDueData?.totalDueCount || 0) +
     activeReminderGroups.length +
     (isPeriodicDay ? 1 : 0);
 
@@ -904,6 +917,12 @@ export default function DashboardScreen() {
     },
     enabled: auth.hasPermission('canManageEmployees'),
   });
+
+  // Đồng bộ lại cả danh sách nhân viên lẫn thông báo đến kỳ lương định kỳ sau khi thêm/sửa/trả lương
+  const handleRefreshEmployeeAndCycle = () => {
+    refetchEmployees();
+    refetchSalaryCycleDue();
+  };
 
   // States quản lý thao tác nhân viên
   const [activeOptionsEmpId, setActiveOptionsEmpId] = useState(null);
@@ -1764,6 +1783,32 @@ export default function DashboardScreen() {
             </Text>
           </View>
         )}
+        {item.salaryCycleStatus && (
+          <View
+            style={{
+              backgroundColor: item.salaryCycleStatus.isDue ? '#FEF2F2' : '#EFF6FF',
+              borderWidth: 1,
+              borderColor: item.salaryCycleStatus.isDue ? '#FECACA' : '#BFDBFE',
+              paddingHorizontal: 6,
+              paddingVertical: 3,
+              borderRadius: 6,
+              marginBottom: 5,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 10.5,
+                color: item.salaryCycleStatus.isDue ? '#DC2626' : '#1D4ED8',
+                fontWeight: '700',
+                textAlign: 'center',
+              }}
+            >
+              {item.salaryCycleStatus.isDue
+                ? `⏰ Kỳ ${item.salaryCycleStatus.salaryCycleDays} ngày (${item.salaryCycleStatus.periodFromDisplay.slice(0, 5)} → ${item.salaryCycleStatus.periodToDisplay.slice(0, 5)}) • ${item.salaryCycleStatus.isOverdue ? `Quá hạn ${item.salaryCycleStatus.overdueDays} ngày!` : 'Đến kỳ trả lương hôm nay!'}`
+                : `📅 Kỳ ${item.salaryCycleStatus.salaryCycleDays} ngày (${item.salaryCycleStatus.periodFromDisplay.slice(0, 5)} → ${item.salaryCycleStatus.periodToDisplay.slice(0, 5)}) • Còn ${item.salaryCycleStatus.daysRemaining} ngày`}
+            </Text>
+          </View>
+        )}
 
         {/* HÀNG 3: BỘ 4 NÚT THAO TÁC TRÊN 1 DÒNG DUY NHẤT */}
         <View style={styles.empActionsRowSingle}>
@@ -1803,7 +1848,14 @@ export default function DashboardScreen() {
           <AnimatedPressable
             style={[styles.empActionBtnSingle, { backgroundColor: '#059669', borderColor: '#059669', flex: 1.15 }]}
             onPress={() => {
-              paySalaryModalRef.current?.open(item, salaryMonth);
+              const cycleRange = item.salaryCycleStatus
+                ? {
+                    fromDate: item.salaryCycleStatus.periodFromDisplay,
+                    toDate: item.salaryCycleStatus.periodToDisplay,
+                    note: `Lương kỳ ${item.salaryCycleStatus.salaryCycleDays} ngày`,
+                  }
+                : null;
+              paySalaryModalRef.current?.open(item, salaryMonth, cycleRange);
             }}
             activeOpacity={0.7}
           >
@@ -3029,13 +3081,13 @@ export default function DashboardScreen() {
         <PopupModal ref={popupModalRef} />
 
         {/* Modals nhân viên */}
-        <AddEmployeeModal ref={addEmployeeModalRef} onRefresh={refetchEmployees} />
-        <EditEmployeeModal ref={editEmployeeModalRef} onRefresh={refetchEmployees} />
-        <EmployeeLeaveModal ref={employeeLeaveModalRef} onRefresh={refetchEmployees} />
-        <SalaryAdvanceModal ref={salaryAdvanceModalRef} employee={selectedEmployee} onRefresh={refetchEmployees} />
-        <EmployeeHistoryModal ref={employeeHistoryModalRef} employee={selectedEmployee} onRefresh={refetchEmployees} />
+        <AddEmployeeModal ref={addEmployeeModalRef} onRefresh={handleRefreshEmployeeAndCycle} />
+        <EditEmployeeModal ref={editEmployeeModalRef} onRefresh={handleRefreshEmployeeAndCycle} />
+        <EmployeeLeaveModal ref={employeeLeaveModalRef} onRefresh={handleRefreshEmployeeAndCycle} />
+        <SalaryAdvanceModal ref={salaryAdvanceModalRef} employee={selectedEmployee} onRefresh={handleRefreshEmployeeAndCycle} />
+        <EmployeeHistoryModal ref={employeeHistoryModalRef} employee={selectedEmployee} onRefresh={handleRefreshEmployeeAndCycle} />
         <EmployeeSalaryShareModal ref={employeeSalaryShareModalRef} />
-        <PaySalaryModal ref={paySalaryModalRef} onSuccess={refetchEmployees} />
+        <PaySalaryModal ref={paySalaryModalRef} onSuccess={handleRefreshEmployeeAndCycle} />
         <MonthlySalaryNotificationModal ref={monthlySalaryNotificationModalRef} />
 
         {/* Nút nổi và Bảng nhật ký nhanh của nhân viên (Dành riêng cho Chủ Workspace) */}
@@ -4420,6 +4472,7 @@ export default function DashboardScreen() {
         supplierAnomaliesData={supplierAnomaliesData}
         todayPaymentsSummary={todayPaymentsSummary}
         salaryReminderInfo={salaryReminderInfo}
+        salaryCycleDueData={salaryCycleDueData}
         activeReminderGroups={activeReminderGroups}
         isPeriodicDay={isPeriodicDay}
         onDismissDueNotification={handleDismissDueNotification}
@@ -4448,6 +4501,15 @@ export default function DashboardScreen() {
         onConfirmSupplierAnomalyValid={handleConfirmSupplierAnomalyValid}
         onOpenTodayPayments={() => monthlyPaymentsModalRef.current?.open()}
         onOpenSalaryNotification={(mKey) => monthlySalaryNotificationModalRef.current?.open(mKey)}
+        onPayCycleEmployee={(dueEmp) => {
+          const empList = employeesResponse?.data || [];
+          const fullEmp = empList.find((e) => e.id === dueEmp.employeeId) || dueEmp;
+          paySalaryModalRef.current?.open(fullEmp, salaryMonth, {
+            fromDate: dueEmp.periodFromDisplay,
+            toDate: dueEmp.periodToDisplay,
+            note: `Lương kỳ ${dueEmp.salaryCycleDays} ngày`,
+          });
+        }}
         onOpenGroupExport={(cIds) => batchExportDebtModalRef.current?.open(cIds)}
         onOpenPeriodicReminder={() => periodicDebtReminderModalRef.current?.open()}
       />
@@ -4463,6 +4525,9 @@ export default function DashboardScreen() {
 
       {/* MODAL THÔNG BÁO TRẢ LƯƠNG NHÂN VIÊN VÀ XUẤT ẢNH BẢNG LƯƠNG NGÀY CUỐI THÁNG */}
       <MonthlySalaryNotificationModal ref={monthlySalaryNotificationModalRef} />
+
+      {/* MODAL TRẢ LƯƠNG NHÂN VIÊN (đặt thêm ở màn hình chính để bấm Trả lương trực tiếp từ Trung tâm Thông báo) */}
+      <PaySalaryModal ref={paySalaryModalRef} onSuccess={handleRefreshEmployeeAndCycle} />
 
       {/* POPUP THÔNG BÁO DÙNG CHUNG - render CUỐI CÙNG để luôn nằm trên layer cao nhất */}
       <PopupModal ref={popupModalRef} />

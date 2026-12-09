@@ -31,6 +31,7 @@ const NotificationCenterModal = forwardRef(({
   supplierAnomaliesData = null,
   todayPaymentsSummary = { count: 0, totalAmount: 0, items: [] },
   salaryReminderInfo = null,
+  salaryCycleDueData = null,
   activeReminderGroups = [],
   isPeriodicDay = false,
   onDismissDueNotification,
@@ -44,6 +45,7 @@ const NotificationCenterModal = forwardRef(({
   onConfirmSupplierAnomalyValid,
   onOpenTodayPayments,
   onOpenSalaryNotification,
+  onPayCycleEmployee,
   onOpenGroupExport,
   onOpenPeriodicReminder,
 }, ref) => {
@@ -70,7 +72,9 @@ const NotificationCenterModal = forwardRef(({
   const supplierAnomalyItems = supplierAnomaliesData?.items || [];
   const hasSupplierAnomalies = supplierAnomalyItems.length > 0;
   const hasTodayPayments = Boolean(todayPaymentsSummary?.count > 0);
-  const hasSalaryReminder = Boolean(salaryReminderInfo?.shouldShow);
+  const salaryCycleDueItems = salaryCycleDueData?.items || [];
+  const hasSalaryCycleDue = salaryCycleDueItems.length > 0;
+  const hasSalaryReminder = Boolean(salaryReminderInfo?.shouldShow) || hasSalaryCycleDue;
   const hasPeriodic = activeReminderGroups.length > 0 || isPeriodicDay;
   const hasAny = hasScheduled || hasDelivery || hasUnsignedDebts || hasSupplierAnomalies || hasTodayPayments || hasSalaryReminder || hasPeriodic;
 
@@ -310,22 +314,65 @@ const NotificationCenterModal = forwardRef(({
             </View>
           )}
 
-          {/* 4. NHẮC TRẢ LƯƠNG */}
+          {/* 4. NHẮC TRẢ LƯƠNG (Cuối tháng & Chu kỳ định kỳ 10 ngày/lần) */}
           {hasSalaryReminder && (
             <View style={styles.groupSection}>
               <Text style={styles.groupHeading}>💵 NHẮC TRẢ LƯƠNG</Text>
-              <TouchableOpacity
-                style={[styles.itemCard, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
-                onPress={() => closeAndRun(() => onOpenSalaryNotification?.(salaryReminderInfo.monthKey))}
-                activeOpacity={0.75}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.itemTitle, { color: '#991B1B' }]}>
-                    Đến kỳ chốt & trả lương nhân viên tháng {salaryReminderInfo.monthKey}
-                  </Text>
+
+              {hasSalaryCycleDue && (
+                <View style={styles.salaryCycleTable}>
+                  <View style={styles.salaryCycleHeaderRow}>
+                    <Text style={[styles.salaryCycleHeaderCell, { flex: 1.5 }]}>Nhân viên</Text>
+                    <Text style={[styles.salaryCycleHeaderCell, { flex: 1.3 }]}>Kỳ lương</Text>
+                    <Text style={[styles.salaryCycleHeaderCell, { width: 78, textAlign: 'right' }]}>Thao tác</Text>
+                  </View>
+                  {salaryCycleDueItems.map((emp, idx) => (
+                    <View
+                      key={emp.employeeId || emp.id || idx}
+                      style={[
+                        styles.salaryCycleRow,
+                        idx % 2 === 1 && { backgroundColor: '#FFFBEB' },
+                      ]}
+                    >
+                      <View style={{ flex: 1.5, paddingRight: 6 }}>
+                        <Text style={styles.salaryCycleEmpName} numberOfLines={1}>
+                          {emp.name}
+                        </Text>
+                        <Text style={styles.salaryCycleSub} numberOfLines={1}>
+                          Kỳ {emp.salaryCycleDays} ngày • {emp.isOverdue ? `Quá hạn ${emp.overdueDays} ngày` : 'Đến kỳ hôm nay'}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1.3, paddingRight: 4 }}>
+                        <Text style={styles.salaryCyclePeriodText} numberOfLines={1}>
+                          {emp.periodFromDisplay?.slice(0, 5)} → {emp.periodToDisplay?.slice(0, 5)}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.salaryCyclePayBtn}
+                        onPress={() => closeAndRun(() => onPayCycleEmployee?.(emp))}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.salaryCyclePayBtnText}>Trả lương</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
                 </View>
-                <Text style={[styles.arrowText, { color: '#DC2626' }]}>Mở ➔</Text>
-              </TouchableOpacity>
+              )}
+
+              {salaryReminderInfo?.shouldShow && (
+                <TouchableOpacity
+                  style={[styles.itemCard, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                  onPress={() => closeAndRun(() => onOpenSalaryNotification?.(salaryReminderInfo.monthKey))}
+                  activeOpacity={0.75}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.itemTitle, { color: '#991B1B' }]}>
+                      Đến kỳ chốt & trả lương nhân viên tháng {salaryReminderInfo.monthKey}
+                    </Text>
+                  </View>
+                  <Text style={[styles.arrowText, { color: '#DC2626' }]}>Mở ➔</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
 
@@ -616,4 +663,64 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   footerCloseText: { fontSize: 14, fontWeight: 'bold', color: '#334155' },
+  salaryCycleTable: {
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+    marginBottom: 8,
+  },
+  salaryCycleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FDE68A',
+  },
+  salaryCycleHeaderCell: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: '#92400E',
+    textTransform: 'uppercase',
+  },
+  salaryCycleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FEF3C7',
+  },
+  salaryCycleEmpName: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: '#1E293B',
+  },
+  salaryCycleSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#DC2626',
+    marginTop: 1,
+  },
+  salaryCyclePeriodText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  salaryCyclePayBtn: {
+    width: 78,
+    backgroundColor: '#059669',
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  salaryCyclePayBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: 'bold',
+  },
 });

@@ -131,7 +131,7 @@ const PaySalaryModal = forwardRef(({ onSuccess }, ref) => {
 
   // Mở modal và khởi tạo khoảng ngày mặc định
   useImperativeHandle(ref, () => ({
-    open: (emp, monthKeyStr) => {
+    open: (emp, monthKeyStr, customRange = null) => {
       setEmployee(emp);
       setError('');
       setIsManualAmount(false);
@@ -170,9 +170,17 @@ const PaySalaryModal = forwardRef(({ onSuccess }, ref) => {
         defaultEndDay = Math.min(now.getDate(), daysInM);
       }
 
-      // Định dạng ngày khởi tạo chuẩn DD/MM/YYYY
-      const initFrom = `${defaultStartDay.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}/${y}`;
-      const initTo = `${defaultEndDay.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}/${y}`;
+      // Ưu tiên khoảng ngày của kỳ lương định kỳ (ví dụ kỳ 10 ngày) nếu được truyền từ Trung tâm Thông báo
+      const initFrom = customRange?.fromDate
+        ? formatDateDisplay(customRange.fromDate)
+        : `${defaultStartDay.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}/${y}`;
+      const initTo = customRange?.toDate
+        ? formatDateDisplay(customRange.toDate)
+        : `${defaultEndDay.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}/${y}`;
+
+      if (customRange?.note) {
+        setNote(customRange.note);
+      }
 
       setFromDate(initFrom);
       setToDate(initTo);

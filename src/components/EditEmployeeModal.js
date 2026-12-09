@@ -47,6 +47,8 @@ const EditEmployeeModal = forwardRef(({ onRefresh }, ref) => {
   const [role, setRole] = useState('');
   const [salaryVND, setSalaryVND] = useState(0);
   const [startDate, setStartDate] = useState('');
+  const [isCycleSalary, setIsCycleSalary] = useState(false);
+  const [salaryCycleDaysText, setSalaryCycleDaysText] = useState('10');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -60,6 +62,9 @@ const EditEmployeeModal = forwardRef(({ onRefresh }, ref) => {
       setRole(emp.role || '');
       setSalaryVND(emp.baseSalary || 0);
       setStartDate(emp.startDate ? toDisplayDate(emp.startDate) : '');
+      const cycleNum = Number(emp.salaryCycleDays || 0);
+      setIsCycleSalary(cycleNum > 0);
+      setSalaryCycleDaysText(cycleNum > 0 ? String(cycleNum) : '10');
       setError('');
       setVisible(true);
     },
@@ -96,6 +101,16 @@ const EditEmployeeModal = forwardRef(({ onRefresh }, ref) => {
       return;
     }
 
+    let parsedCycleDays = null;
+    if (isCycleSalary) {
+      const cNum = parseInt(salaryCycleDaysText, 10);
+      if (!cNum || cNum < 1 || cNum > 31) {
+        setError('Chu kỳ trả lương phải từ 1 đến 31 ngày (ví dụ: 10).');
+        return;
+      }
+      parsedCycleDays = cNum;
+    }
+
     setError('');
     setLoading(true);
     try {
@@ -106,6 +121,7 @@ const EditEmployeeModal = forwardRef(({ onRefresh }, ref) => {
         role: role.trim() || null,
         baseSalary: salaryVal,
         startDate: startDate ? toISODate(startDate) : null,
+        salaryCycleDays: parsedCycleDays,
       });
 
       if (response.data.success) {
@@ -166,6 +182,45 @@ const EditEmployeeModal = forwardRef(({ onRefresh }, ref) => {
           <Text style={styles.helperText}>
             💡 Mẹo: Nếu vừa trả lương Âm lịch, hãy chọn ngày hôm sau ngày vừa trả để hệ thống tự động tính số ngày công lẻ cho chu kỳ Dương lịch này!
           </Text>
+
+          <Text style={styles.label}>Chu kỳ trả lương:</Text>
+          <View style={styles.cycleRow}>
+            <TouchableOpacity
+              style={[styles.cycleChip, !isCycleSalary && styles.cycleChipActive]}
+              onPress={() => setIsCycleSalary(false)}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.cycleChipText, !isCycleSalary && styles.cycleChipTextActive]}>
+                Theo tháng
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.cycleChip, isCycleSalary && styles.cycleChipActive]}
+              onPress={() => {
+                setIsCycleSalary(true);
+                if (!salaryCycleDaysText) setSalaryCycleDaysText('10');
+              }}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.cycleChipText, isCycleSalary && styles.cycleChipTextActive]}>
+                Định kỳ theo ngày
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {isCycleSalary && (
+            <View style={styles.cycleDaysInputRow}>
+              <Text style={styles.cycleDaysPrefix}>Cứ mỗi</Text>
+              <TextInput
+                style={styles.cycleDaysInput}
+                keyboardType="number-pad"
+                value={salaryCycleDaysText}
+                onChangeText={(t) => setSalaryCycleDaysText(t.replace(/[^0-9]/g, '').slice(0, 2))}
+                placeholder="10"
+                placeholderTextColor={COLORS.textLight}
+              />
+              <Text style={styles.cycleDaysSuffix}>ngày báo đến kỳ lương 1 lần</Text>
+            </View>
+          )}
 
           <Text style={styles.label}>Số điện thoại (Có thể bỏ qua):</Text>
           <TextInput
@@ -311,5 +366,65 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: 'bold',
+  },
+  cycleRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  cycleChip: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+  },
+  cycleChipActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: '#EFF6FF',
+  },
+  cycleChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  cycleChipTextActive: {
+    color: COLORS.primary,
+  },
+  cycleDaysInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  cycleDaysPrefix: {
+    fontSize: 13,
+    color: '#92400E',
+    fontWeight: '600',
+  },
+  cycleDaysInput: {
+    width: 48,
+    textAlign: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    borderRadius: 8,
+    paddingVertical: 4,
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#92400E',
+  },
+  cycleDaysSuffix: {
+    flex: 1,
+    fontSize: 12.5,
+    color: '#92400E',
   },
 });

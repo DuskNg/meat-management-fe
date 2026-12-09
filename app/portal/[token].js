@@ -1779,27 +1779,10 @@ export default function PortalScreen() {
               ? isLastOfDay ? 7 : 21
               : isLastOfDay ? 16 : 5;
 
-          // Cột Ngày: Dòng 1 của ngày hiện ngày dương, dòng 2 hiện ngày âm ngay bên dưới (giữ nguyên giá trị gốc là ngày dương để bộ lọc Ngày chỉ lọc theo lịch dương)
+          // Cột Ngày: Luôn hiển thị rõ ngày dương trên MỌI dòng để khi lọc Excel theo Cơ sở / Nhà hàng, Tên hàng hay Cộng đơn đều thấy đủ ngày (không bị ẩn trắng)
           const solarDate = day.displayDate || day.dateKey || '';
-          let dateCell;
-          if (idx === 0) {
-            dateCell = { v: solarDate, s: isLastOfDay ? 17 : 11 };
-          } else {
-            const subDateStyle = isLastOfDay
-              ? 18
-              : isBranchTotal
-                ? 24
-                : 12;
-            if (idx === 1 && day.displayLunarDate) {
-              dateCell = {
-                v: solarDate,
-                displayAs: `(${day.displayLunarDate} âm)`,
-                s: subDateStyle,
-              };
-            } else {
-              dateCell = { v: solarDate, s: subDateStyle };
-            }
-          }
+          const dateStyle = isLastOfDay ? 17 : isBranchTotal ? 24 : 11;
+          const dateCell = { v: solarDate, s: dateStyle };
 
           const branchCell = { v: entry.customerName || '', s: textStyle };
           const nameCell = { v: entry.name || '', s: textStyle };
