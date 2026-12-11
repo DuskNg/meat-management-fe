@@ -1725,11 +1725,41 @@ export const generateSupplierImportsImage = ({
     };
   });
 
+  // Chuẩn bị bảng chi tiết thanh toán cho nhà cung cấp trong ngày (chỉ hiển thị nếu có phát sinh thanh toán)
+  const preparedPaymentRows = pays
+    .filter((p) => (parseFloat(p.amount) || 0) > 0)
+    .map((p, idx) => {
+      // Làm sạch các tag kỹ thuật nội bộ (offsetPaymentId / offsetPairId) khỏi ghi chú hiển thị
+      const cleanNote = String(p.note || '')
+        .replace(/\[(?:offsetPaymentId|offsetSupplierPaymentId|offsetPairId|paymentId):[^\]]+\]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim() || 'Thanh toán công nợ nhà cung cấp';
+      const wrappedNote = wrapText(tempCtx, cleanNote, colDetail - 20);
+      const noteLines = wrappedNote.length > 0 ? wrappedNote : [cleanNote];
+      const rowHeight = Math.max(42, 18 + noteLines.length * 19);
+      return {
+        stt: idx + 1,
+        supplierName: p.supplierName || 'Nhà cung cấp',
+        amount: parseFloat(p.amount) || 0,
+        noteLines,
+        rowHeight,
+      };
+    });
+
   const rowsHeight = preparedRows.length > 0
     ? preparedRows.reduce((sum, r) => sum + r.rowHeight, 0)
     : 64;
   const footerHeight = 46;
-  const canvasHeight = headerHeight + summaryHeight + tableHeaderHeight + rowsHeight + footerHeight + 28;
+  const paymentSectionGap = preparedPaymentRows.length > 0 ? 18 : 0;
+  const paymentTitleHeight = preparedPaymentRows.length > 0 ? 34 : 0;
+  const paymentTableHeaderHeight = preparedPaymentRows.length > 0 ? 36 : 0;
+  const paymentRowsHeight = preparedPaymentRows.reduce((sum, r) => sum + r.rowHeight, 0);
+  const paymentFooterHeight = preparedPaymentRows.length > 0 ? 44 : 0;
+  const paymentSectionTotalHeight =
+    paymentSectionGap + paymentTitleHeight + paymentTableHeaderHeight + paymentRowsHeight + paymentFooterHeight;
+
+  const canvasHeight =
+    headerHeight + summaryHeight + tableHeaderHeight + rowsHeight + footerHeight + paymentSectionTotalHeight + 28;
 
   const canvas = document.createElement('canvas');
   canvas.width = canvasWidth;
@@ -1750,7 +1780,7 @@ export const generateSupplierImportsImage = ({
   ctx.fillText(`🥩 BÁO CÁO NHẬP HÀNG NHÀ CUNG CẤP NGÀY ${selectedDate}`, canvasWidth / 2, headerHeight / 2 - 10);
   ctx.fillStyle = '#FED7AA';
   ctx.font = 'bold 13px Arial, sans-serif';
-  ctx.fillText(`Tổng hợp toàn bộ đơn nhập thịt từ các lò / nhà cung cấp trong ngày`, canvasWidth / 2, headerHeight / 2 + 16);
+  ctx.fillText(`Tổng hợp toàn bộ đơn nhập thịt và thanh toán nhà cung cấp trong ngày`, canvasWidth / 2, headerHeight / 2 + 16);
 
   // Khối tóm tắt 3 ô
   const sumY = headerHeight + 12;
@@ -1844,7 +1874,7 @@ export const generateSupplierImportsImage = ({
     });
   }
 
-  // Dòng tổng cộng cuối bảng
+  // Dòng tổng cộng nhập hàng cuối bảng
   ctx.fillStyle = '#FFF7ED';
   ctx.fillRect(paddingX, curY, contentWidth, footerHeight);
   ctx.strokeStyle = '#FDBA74';
@@ -1855,6 +1885,89 @@ export const generateSupplierImportsImage = ({
   ctx.fillText(`TỔNG CỘNG NHẬP HÀNG (${txs.length} ĐƠN):`, paddingX + 14, curY + footerHeight / 2);
   ctx.textAlign = 'right';
   ctx.fillText(formatCurrency(totalImport), paddingX + contentWidth - 12, curY + footerHeight / 2);
+  curY += footerHeight;
+
+  // Bảng chi tiết thanh toán nhà cung cấp trong ngày (chỉ vẽ khi có thanh toán phát sinh)
+  if (preparedPaymentRows.length > 0) {
+    curY += paymentSectionGap;
+
+    // Thanh tiêu đề khối thanh toán NCC
+    ctx.fillStyle = '#166534';
+    ctx.fillRect(paddingX, curY, contentWidth, paymentTitleHeight);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 14px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      `💵 CHI TIẾT THANH TOÁN NHÀ CUNG CẤP TRONG NGÀY (${preparedPaymentRows.length} LƯỢT)`,
+      paddingX + 14,
+      curY + paymentTitleHeight / 2
+    );
+    curY += paymentTitleHeight;
+
+    // Header bảng thanh toán
+    ctx.fillStyle = '#DCFCE7';
+    ctx.fillRect(paddingX, curY, contentWidth, paymentTableHeaderHeight);
+    ctx.strokeStyle = '#86EFAC';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(paddingX, curY, contentWidth, paymentTableHeaderHeight);
+
+    ctx.fillStyle = '#166534';
+    ctx.font = 'bold 12px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('STT', paddingX + colStt / 2, curY + paymentTableHeaderHeight / 2);
+    ctx.textAlign = 'left';
+    ctx.fillText('NHÀ CUNG CẤP', paddingX + colStt + 10, curY + paymentTableHeaderHeight / 2);
+    ctx.fillText('GHI CHÚ THANH TOÁN', paddingX + colStt + colSupplier + 10, curY + paymentTableHeaderHeight / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText('SỐ TIỀN TRẢ', paddingX + contentWidth - 12, curY + paymentTableHeaderHeight / 2);
+    curY += paymentTableHeaderHeight;
+
+    preparedPaymentRows.forEach((pRow, idx) => {
+      ctx.fillStyle = idx % 2 === 1 ? '#F0FDF4' : '#FFFFFF';
+      ctx.fillRect(paddingX, curY, contentWidth, pRow.rowHeight);
+      ctx.strokeStyle = '#BBF7D0';
+      ctx.strokeRect(paddingX, curY, contentWidth, pRow.rowHeight);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 13px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(pRow.stt), paddingX + colStt / 2, curY + 21);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 13.5px Arial, sans-serif';
+      ctx.textAlign = 'left';
+      const supLines = wrapText(ctx, pRow.supplierName, colSupplier - 18);
+      supLines.slice(0, 2).forEach((ln, lIdx) => {
+        ctx.fillText(ln, paddingX + colStt + 10, curY + 21 + lIdx * 18);
+      });
+
+      ctx.fillStyle = '#334155';
+      ctx.font = '13px Arial, sans-serif';
+      pRow.noteLines.forEach((ln, lIdx) => {
+        ctx.fillText(ln, paddingX + colStt + colSupplier + 10, curY + 21 + lIdx * 19);
+      });
+
+      ctx.fillStyle = '#15803D';
+      ctx.font = 'bold 14px Arial, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(formatCurrency(pRow.amount), paddingX + contentWidth - 12, curY + 21);
+
+      curY += pRow.rowHeight;
+    });
+
+    // Dòng tổng cộng thanh toán NCC
+    ctx.fillStyle = '#DCFCE7';
+    ctx.fillRect(paddingX, curY, contentWidth, paymentFooterHeight);
+    ctx.strokeStyle = '#86EFAC';
+    ctx.strokeRect(paddingX, curY, contentWidth, paymentFooterHeight);
+    ctx.fillStyle = '#166534';
+    ctx.font = 'bold 15px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`TỔNG CỘNG ĐÃ THANH TOÁN NCC (${preparedPaymentRows.length} LƯỢT):`, paddingX + 14, curY + paymentFooterHeight / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(formatCurrency(totalPaid), paddingX + contentWidth - 12, curY + paymentFooterHeight / 2);
+  }
 
   const isMobileEnv = isMobileDevice();
   const dataUri = isMobileEnv ? canvas.toDataURL('image/jpeg', 0.9) : canvas.toDataURL('image/png');
