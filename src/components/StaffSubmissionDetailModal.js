@@ -1459,11 +1459,11 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
                     {/* Khi đơn đã lưu (isApproved): Nút chuyển nhanh sang đơn kế tiếp để người dùng bấm khi đã xem xong đơn cũ */}
                     {isApproved && currentIndex < submissions.length - 1 && (
                       <TouchableOpacity
-                        style={[styles.btnSaveAction, { backgroundColor: '#059669', flex: 0.9, marginLeft: 6 }]}
+                        style={[styles.btnSaveAction, { backgroundColor: '#059669' }]}
                         onPress={handleNext}
                         activeOpacity={0.85}
                       >
-                        <Text style={styles.btnSaveActionText}>ĐƠN TIẾP ▶</Text>
+                        <Text style={styles.btnSaveActionText} numberOfLines={1}>ĐƠN TIẾP ▶</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -2078,19 +2078,23 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
-  // Footer cột phải
+  // Footer cột phải (tự xuống dòng gọn gàng khi hiển thị đủ 3 nút trên màn hình hẹp để không bị cắt tràn mép phải)
   formFooterWrap: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    rowGap: 8,
+    columnGap: 8,
   },
   totalMoneyBox: {
     flexDirection: 'column',
+    flexShrink: 0,
   },
   totalMoneyLabel: {
     fontSize: 11,
@@ -2098,18 +2102,21 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   totalMoneyValue: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: 'bold',
     color: '#059669',
   },
   actionButtonsWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexShrink: 1,
     gap: 6,
   },
   btnSkipAction: {
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
     backgroundColor: '#F1F5F9',
     borderRadius: 8,
     borderWidth: 1,
@@ -2136,10 +2143,9 @@ const styles = StyleSheet.create({
   },
   btnSaveAction: {
     backgroundColor: '#10B981',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
     borderRadius: 8,
-    minWidth: 110,
     alignItems: 'center',
     justifyContent: 'center',
     ...SHADOWS.small,

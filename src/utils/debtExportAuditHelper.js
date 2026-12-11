@@ -12,14 +12,20 @@ export const normalizeMeatName = (name) => {
 
 /**
  * Kiểm tra xem 2 số lượng kg có bị coi là trùng lặp hay không:
- * - Bị coi là trùng lặp nếu độ chênh lệch tuyệt đối < 0.2 kg (ví dụ 9.7kg và 9.7kg -> lệch 0 < 0.2; 9.7kg và 9.8kg -> lệch 0.1 < 0.2).
+ * - Đơn nhỏ (< 10 kg): chênh lệch tuyệt đối <= 0.2 kg (ví dụ 9.7kg và 9.8kg -> lệch 0.1kg).
+ * - Đơn lớn (>= 10 kg): chênh lệch <= 3% (tối đa 2 kg) để bắt được cả trường hợp đơn 53.5kg và 53.2kg lệch 0.3kg (0.56%).
  */
 export const isQuantityDuplicate = (qty1, qty2) => {
   const q1 = parseFloat(qty1);
   const q2 = parseFloat(qty2);
   if (isNaN(q1) || isNaN(q2) || q1 <= 0 || q2 <= 0) return false;
-  // Dùng 0.2001 để bao quát việc làm tròn số thực trong JavaScript
-  return Math.abs(q1 - q2) < 0.2001;
+  const diff = Math.abs(q1 - q2);
+  const maxQ = Math.max(q1, q2);
+  // Dùng 0.2001 để bao quát sai số dấu phẩy động trong JavaScript
+  const allowedDiff = maxQ >= 10
+    ? Math.max(0.2001, Math.min(2.0001, maxQ * 0.03))
+    : 0.2001;
+  return diff <= allowedDiff;
 };
 
 /**
@@ -278,7 +284,7 @@ export const buildAuditWarningMessage = ({ duplicateGroups = [], missingSchedule
       });
     });
 
-    dupLines.push('(Hệ thống phát hiện trùng tên thịt và số kg bằng nhau hoặc lệch < 0.2kg)');
+    dupLines.push('(Hệ thống phát hiện trùng tên thịt và số kg bằng nhau hoặc lệch ≤ 0.2kg / ≤ 3% với đơn lớn)');
     sections.push(dupLines.join('\n'));
   }
 
