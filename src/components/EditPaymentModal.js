@@ -19,6 +19,7 @@ import PinSetupModal from './PinSetupModal';
 import { hasPin, isSessionValid } from '../store/pinStore';
 import { showGlobalToast } from '../store/toastStore';
 import { cleanDisplayNote } from '../utils/cleanNote';
+import { isReturnPayment } from '../utils/debtAllocationHelper';
 
 const EditPaymentModal = forwardRef(({ onRefresh, editReturnGoodsModalRef }, ref) => {
   // ─── Helper: Chuyển ISO date sang DD/MM/YYYY ─────────────────────────────
@@ -92,13 +93,7 @@ const EditPaymentModal = forwardRef(({ onRefresh, editReturnGoodsModalRef }, ref
   useImperativeHandle(ref, () => ({
     open: (payment) => {
       if (!payment) return;
-      const trimNote = (payment.note || '').trim();
-      const isReturn = (
-        (trimNote.includes('[Trả lại hàng]') || trimNote.includes('[NHẬP]') || trimNote.includes('[TRẢ]')) ||
-        trimNote.includes('[Trả hàng nhanh]') ||
-        trimNote.includes('Trả hàng') ||
-        trimNote.includes('Trả lại')
-      );
+      const isReturn = isReturnPayment(payment);
       if (isReturn && editReturnGoodsModalRef?.current) {
         editReturnGoodsModalRef.current.open(payment);
         return;

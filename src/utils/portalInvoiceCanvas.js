@@ -2,6 +2,7 @@
 // Module dùng chung duy nhất để chuẩn hóa bảng kê & vẽ ảnh công nợ sắc nét chuẩn Portal (dùng cho Portal, Xuất nợ 1 khách và Xuất nợ hàng loạt)
 import { cleanDisplayNote } from './cleanNote';
 import { getLunarDateString } from './lunarCalendar';
+import { isReturnPayment, parseReturnItems } from './debtAllocationHelper';
 
 const formatCurrency = (val) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
@@ -19,202 +20,6 @@ const parseDDMMYYYY = (str, isEndOfDay = false) => {
     return new Date(y, m - 1, d, 23, 59, 59, 999);
   }
   return new Date(y, m - 1, d, 0, 0, 0, 0);
-};
-
-
-// Helper kiểm tra giao dịch trả lại hàng
-const isReturnPayment = (pm) => {
-  const note = (pm?.note || '').toLowerCase();
-  return (
-    // Tiền tố chuẩn do hệ thống gắn khi duyệt bài nộp trả/nhập hàng (đồng bộ với backend)
-    note.includes('[trả]') ||
-    note.includes('[nhập]') ||
-    note.includes('[nhập hàng]') ||
-    note.includes('trả hàng') ||
-    note.includes('trả lại') ||
-    note.includes('hoàn hàng')
-  );
-};
-
-// Helper phân tích danh sách các món thịt trả lại từ ghi chú
-const parseReturnItems = (note, defaultAmount) => {
-  if (!note) return [{ type: 'RETURN', name: 'TRẢ HÀNG', quantity: null, price: null, amount: defaultAmount }];
-
-  const isNoteLevelImport = /\[nhập\]|\b(nhập hàng|nhập thịt|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit)\b/i.test(note || '');
-
-  // Loại bỏ các tag hệ thống và tiền tố
-  let text = note
-    .replace(/[-–—:\s]*\[[^\]]*(?:dọn dẹp|cloudinary|không xem được|ảnh\/video|đã xóa)[^\]]*\]/gi, '')
-    .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[NHẬP\]|\[TRẢ\]/gi, '')
-    .trim();
-  text = text.replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng|Nhập hàng)\s*[:-]?\s*/gi, '').trim();
-  if (!text) {
-    return [{
-      type: 'RETURN',
-      name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-      quantity: null,
-      price: null,
-      amount: defaultAmount,
-    }];
-  }
-
-  // Hàm phụ chuẩn hóa tên món và gắn tiền tố tương ứng NHẬP: hoặc TRẢ:
-  const formatReturnItemName = (rawName, isPartImport) => {
-    let clean = (rawName || '').trim();
-    // 1. Xóa số tiền nằm trong ngoặc đơn: ví dụ (1.288.000), (986.400 Đ) và phần "x đơn giá" (ví dụ: x 180, x 255)
-    clean = clean.replace(/\(\s*[\d.,]+\s*[đ₫kKVND]?\s*\)/gi, ' ').trim();
-    clean = clean.replace(/\s*[xX×*]\s*[\d.,]+\s*(?:k|đ|₫|vnd)?\b/gi, ' ').trim();
-    // 2. Xóa các tiền tố trả hàng / nhập hàng
-    clean = clean.replace(/^(TRẢ HÀNG NHANH|TRẢ LẠI HÀNG|TRẢ HÀNG|TRẢ LẠI|TRẢ|NHẬP HÀNG|NHẬP THỊT|NHẬP)\s*[:-]?\s*/gi, ' ').trim();
-    // 3. Xóa các hậu tố nhập hàng hoặc số lượng lặp lại ở đuôi: ví dụ "- - NHẬP HÀNG", "- NHẬP TÁI 240", "- 6.57KG GẦU BÒ"
-    clean = clean.replace(/[-–—:]*\s*(?:NHẬP HÀNG|NHẬP THỊT|NHẬP TÁI(?:\s*\d+)?|NHẬP GẦU(?:\s*\d+)?|NHẬP\s+[a-zA-ZÀ-ỹ]+(?:\s*\d+)?)\s*$/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*\d+(?:[.,]\d+)?\s*(?:kg|kilo)?\s+[a-zA-ZÀ-ỹ\s()]+\s*$/gi, ' ').trim();
-    // 4. Xóa dấu gạch nối hoặc khoảng trắng thừa ở đầu/cuối
-    clean = clean.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '').trim().toUpperCase();
-
-    if (isPartImport || isNoteLevelImport) {
-      return clean ? `NHẬP: ${clean}` : 'NHẬP HÀNG';
-    }
-    return clean ? `TRẢ: ${clean}` : 'TRẢ HÀNG';
-  };
-
-  // Tách nhiều món nếu phân tách bởi dấu phẩy
-  const parts = text.split(/,\s*(?=[a-zA-Z\d\u00C0-\u1EF9])/);
-  const results = [];
-
-  for (let part of parts) {
-    part = part.trim();
-    if (!part) continue;
-
-    const isPartImport = /\b(nhập hàng|nhập thịt|nhập tái|nhập gầu|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit|nhap)\b/i.test(part) || isNoteLevelImport;
-
-    // 1. Kiểm tra định dạng cũ: <số lượng><đơn vị> <tên thịt> (<thành tiền>)
-    // Ví dụ: '2.61kg Tái (bò) (626.400 đ)' hoặc '6.44kg gầu bò (1.288.000) - - NHẬP HÀNG'
-    const oldFormatRegex = /^(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s+(.+?)(?:\s*\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\))?(?:\s*[-–—:]\s*(.*))?$/i;
-    const oldMatch = part.match(oldFormatRegex);
-    if (oldMatch) {
-      const tokenAfter = oldMatch[2].trim();
-      const startsWithNumber = /^\d+/.test(tokenAfter);
-      if (!startsWithNumber) {
-        const qty = parseFloat(oldMatch[1].replace(',', '.'));
-        let rawProdName = oldMatch[2].trim();
-        const amtStr = oldMatch[3] ? oldMatch[3].replace(/\./g, '').replace(/,/g, '') : null;
-        let amt = amtStr ? parseFloat(amtStr) : 0;
-        if (!amt) {
-          const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-          if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-        }
-        if (!amt && parts.length === 1) amt = defaultAmount;
-        const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-        results.push({
-          type: 'RETURN',
-          name: formatReturnItemName(rawProdName, isPartImport),
-          quantity: !isNaN(qty) ? qty : null,
-          price: price,
-          amount: amt,
-        });
-        continue;
-      }
-    }
-
-    // 2. Kiểm tra định dạng nhập nhanh: <tên thịt> <đơn giá> <số lượng>[kg][(ghi chú)]
-    // Ví dụ: 'gầu 210 13.87kg', 'gầu 210 13.87(C)', 'gầu 210 7.42', 'lạm 145 6.69kg'
-    let amtFromParen = null;
-    const parenAmtMatch = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\)\s*$/i);
-    if (parenAmtMatch) {
-      amtFromParen = parseFloat(parenAmtMatch[1].replace(/\./g, '').replace(/,/g, ''));
-      part = part.slice(0, part.lastIndexOf(parenAmtMatch[0])).trim();
-    }
-
-    const quickMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?\s*[kK]?)\s+([\d]+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (quickMatch) {
-      let rawProdName = quickMatch[1].trim();
-      const extraNote = quickMatch[4] ? ` ${quickMatch[4].trim()}` : '';
-      if (extraNote) rawProdName += extraNote;
-
-      const num1Str = quickMatch[2].trim().toLowerCase().replace('k', '');
-      const num2Str = quickMatch[3].trim().replace(',', '.');
-
-      let num1 = parseFloat(num1Str.replace(',', '.'));
-      let num2 = parseFloat(num2Str);
-
-      let price = null;
-      let qty = null;
-
-      if (num1 >= 50 && num2 < 50) {
-        price = num1 < 1000 ? num1 * 1000 : num1;
-        qty = num2;
-      } else if (num2 >= 50 && num1 < 50) {
-        price = num2 < 1000 ? num2 * 1000 : num2;
-        qty = num1;
-      } else {
-        if (num1 >= 50) {
-          price = num1 < 1000 ? num1 * 1000 : num1;
-          qty = num2;
-        } else {
-          qty = num1;
-          price = num2 < 1000 ? num2 * 1000 : num2;
-        }
-      }
-
-      let amt = amtFromParen;
-      if (!amt && qty && price) {
-        amt = Math.round(qty * price);
-      }
-      if (!amt && parts.length === 1 && defaultAmount) {
-        amt = defaultAmount;
-      }
-
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: qty,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    // 3. Nếu chỉ có <tên thịt> <số lượng>kg (không có đơn giá ghi trong ghi chú)
-    const nameQtyMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (nameQtyMatch) {
-      let rawProdName = nameQtyMatch[1].trim();
-      if (nameQtyMatch[3]) rawProdName += ` ${nameQtyMatch[3].trim()}`;
-      const qty = parseFloat(nameQtyMatch[2].replace(',', '.'));
-      let amt = amtFromParen;
-      if (!amt) {
-        const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-        if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-      }
-      if (!amt && parts.length === 1) amt = defaultAmount;
-      const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: !isNaN(qty) ? qty : null,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    // 4. Fallback không tách được số: Giữ tên gốc
-    results.push({
-      type: 'RETURN',
-      name: formatReturnItemName(part, isPartImport),
-      quantity: null,
-      price: null,
-      amount: parts.length === 1 ? defaultAmount : 0,
-    });
-  }
-
-  return results.length > 0 ? results : [{
-    type: 'RETURN',
-    name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-    quantity: null,
-    price: null,
-    amount: defaultAmount,
-  }];
 };
 
 // Helper xác định ngày hiệu lực và tên hiển thị cho khoản thanh toán dựa vào tháng nợ mục tiêu
@@ -1246,7 +1051,24 @@ const drawInvoiceSinglePage = (
   const tableContentHeight = Math.max(leftHeight, rightHeight, rowHeight);
 
   const paidDetails = totals.paidDetails || [];
-  const extraPaidHeight = paidDetails.length > 0 ? (paidDetails.length * 18 + 6) : 0;
+  const getPaidDetailLabel = (pd) =>
+    pd?.label ||
+    pd?.displayDate ||
+    (pd?.paidAt
+      ? `${String(pd.paidAt.getDate()).padStart(2, '0')}/${String(pd.paidAt.getMonth() + 1).padStart(2, '0')}/${pd.paidAt.getFullYear()}`
+      : '');
+  // Nếu chỉ có 1 đợt thanh toán duy nhất khớp đúng tổng đã thanh toán và nhãn ngày ngắn -> hiển thị gọn 1 dòng, không lặp 2 lần cùng số tiền
+  const singlePaidLabel = paidDetails.length === 1 ? getPaidDetailLabel(paidDetails[0]) : '';
+  const isSingleInlinePaid =
+    paidDetails.length === 1 &&
+    !totals.paidBreakdownNote &&
+    Math.round(Number(paidDetails[0]?.amount || 0)) === Math.round(Number(totals.totalPaid || 0)) &&
+    singlePaidLabel.length <= 18;
+  const showPaidSubRows = !isSingleInlinePaid && (paidDetails.length > 0 || Boolean(totals.paidBreakdownNote));
+  const paidDetailLineH = 20;
+  const extraPaidHeight = showPaidSubRows
+    ? (paidDetails.length * paidDetailLineH + (totals.paidBreakdownNote ? 18 : 0) + 12)
+    : 0;
   const summaryCount =
     1 +
     (totals.totalReturn > 0 ? 1 : 0) +
@@ -1548,22 +1370,25 @@ const drawInvoiceSinglePage = (
   }
 
   if (showSummary) {
-  // Khối tổng kết
+  // Khối tổng kết — căn trái thẳng hàng tất cả tiêu đề và căn phải thẳng hàng tất cả số tiền
   const summaryStartX = isSplit ? (startX + panelWidth + panelGap) : startX;
   let curSummaryY = summaryStartY;
-  const summaryColLeft = 240;
+  const summaryLabelX = summaryStartX + 16;
+  const summaryValueX = summaryStartX + panelWidth - 14;
 
   // 1. Tổng tiền hàng
   ctx.fillStyle = '#F8FAFC';
   ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
   ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 1;
   ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
   ctx.fillStyle = '#0F172A';
   ctx.font = 'bold 14px Arial, sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillText('TỔNG TIỀN HÀNG:', summaryStartX + summaryColLeft, curSummaryY + summaryRowHeight / 2);
+  ctx.textAlign = 'left';
+  ctx.fillText('TỔNG TIỀN HÀNG:', summaryLabelX, curSummaryY + summaryRowHeight / 2);
   ctx.font = 'bold 18px Arial, sans-serif';
-  ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(totals.totalMeat)} đ`, summaryStartX + panelWidth - 12, curSummaryY + summaryRowHeight / 2);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(totals.totalMeat)} đ`, summaryValueX, curSummaryY + summaryRowHeight / 2);
   curSummaryY += summaryRowHeight;
 
   // 2. Trả hàng
@@ -1571,29 +1396,34 @@ const drawInvoiceSinglePage = (
     ctx.fillStyle = '#FFF7ED';
     ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
     ctx.strokeStyle = '#FED7AA';
+    ctx.lineWidth = 1;
     ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
     ctx.fillStyle = '#C2410C';
     ctx.font = 'bold 14px Arial, sans-serif';
-    ctx.fillText('TIỀN HÀNG TRẢ VỀ:', summaryStartX + summaryColLeft, curSummaryY + summaryRowHeight / 2);
+    ctx.textAlign = 'left';
+    ctx.fillText('TIỀN HÀNG TRẢ VỀ:', summaryLabelX, curSummaryY + summaryRowHeight / 2);
     ctx.fillStyle = '#DC2626';
     ctx.font = 'bold 18px Arial, sans-serif';
-    ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totals.totalReturn)} đ`, summaryStartX + panelWidth - 12, curSummaryY + summaryRowHeight / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totals.totalReturn)} đ`, summaryValueX, curSummaryY + summaryRowHeight / 2);
     curSummaryY += summaryRowHeight;
   }
 
-  // 2.5. Phụ phí (+5%) nếu khách hàng bật tùy chọn tính thêm 5%
+  // 2.5. VAT (+5%) nếu khách hàng bật tùy chọn tính thêm 5%
   if (totals.surcharge5Percent > 0) {
     ctx.fillStyle = '#FEFCE8';
     ctx.fillRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
     ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1;
     ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
     ctx.fillStyle = '#A16207';
     ctx.font = 'bold 14px Arial, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('PHỤ PHÍ (+5%):', summaryStartX + summaryColLeft, curSummaryY + summaryRowHeight / 2);
+    ctx.textAlign = 'left';
+    ctx.fillText('VAT (+5%):', summaryLabelX, curSummaryY + summaryRowHeight / 2);
     ctx.fillStyle = '#B45309';
     ctx.font = 'bold 18px Arial, sans-serif';
-    ctx.fillText(`+ ${new Intl.NumberFormat('vi-VN').format(totals.surcharge5Percent)} đ`, summaryStartX + panelWidth - 12, curSummaryY + summaryRowHeight / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(`+ ${new Intl.NumberFormat('vi-VN').format(totals.surcharge5Percent)} đ`, summaryValueX, curSummaryY + summaryRowHeight / 2);
     curSummaryY += summaryRowHeight;
   }
 
@@ -1603,40 +1433,57 @@ const drawInvoiceSinglePage = (
     ctx.fillStyle = '#F0FDF4';
     ctx.fillRect(summaryStartX, curSummaryY, panelWidth, thisBoxHeight);
     ctx.strokeStyle = '#BBF7D0';
+    ctx.lineWidth = 1;
     ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, thisBoxHeight);
+
+    const paidHeaderY = showPaidSubRows ? (curSummaryY + 22) : (curSummaryY + summaryRowHeight / 2);
+    const paidTitleText = isSingleInlinePaid && singlePaidLabel
+      ? `ĐÃ THANH TOÁN (${singlePaidLabel}):`
+      : 'ĐÃ THANH TOÁN:';
 
     ctx.fillStyle = '#047857';
     ctx.font = 'bold 14px Arial, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('ĐÃ THANH TOÁN:', summaryStartX + summaryColLeft, curSummaryY + 22);
+    ctx.textAlign = 'left';
+    ctx.fillText(paidTitleText, summaryLabelX, paidHeaderY);
     ctx.fillStyle = '#059669';
-    ctx.font = 'bold 17px Arial, sans-serif';
-    ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totals.totalPaid)} đ`, summaryStartX + panelWidth - 12, curSummaryY + 22);
+    ctx.font = 'bold 18px Arial, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(totals.totalPaid)} đ`, summaryValueX, paidHeaderY);
 
-    let curDetailY = curSummaryY + 38;
-    if (paidDetails.length > 0) {
-      paidDetails.forEach((pd) => {
-        const dText = pd.label || pd.displayDate || (pd.paidAt ? `${String(pd.paidAt.getDate()).padStart(2, '0')}/${String(pd.paidAt.getMonth() + 1).padStart(2, '0')}/${pd.paidAt.getFullYear()}` : '');
+    if (showPaidSubRows) {
+      // Kẻ đường phân cách mảnh giữa dòng tổng thanh toán và chi tiết từng đợt
+      ctx.strokeStyle = '#DCFCE7';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(summaryStartX + 12, curSummaryY + 37);
+      ctx.lineTo(summaryStartX + panelWidth - 12, curSummaryY + 37);
+      ctx.stroke();
 
-        ctx.fillStyle = '#065F46';
-        ctx.font = 'normal 11.5px Arial, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(`• ${dText}`, summaryStartX + 16, curDetailY);
+      let curDetailY = curSummaryY + 50;
+      if (paidDetails.length > 0) {
+        paidDetails.forEach((pd) => {
+          const dText = getPaidDetailLabel(pd);
 
-        ctx.fillStyle = '#059669';
-        ctx.font = 'bold 12px Arial, sans-serif';
+          ctx.fillStyle = '#065F46';
+          ctx.font = 'normal 12px Arial, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(`• ${dText}`, summaryLabelX + 6, curDetailY);
+
+          ctx.fillStyle = '#059669';
+          ctx.font = 'bold 12.5px Arial, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(pd.amount)} đ`, summaryValueX, curDetailY);
+
+          curDetailY += paidDetailLineH;
+        });
+      }
+
+      if (totals.paidBreakdownNote) {
+        ctx.fillStyle = '#047857';
+        ctx.font = 'italic 11px Arial, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(`- ${new Intl.NumberFormat('vi-VN').format(pd.amount)} đ`, summaryStartX + panelWidth - 12, curDetailY);
-
-        curDetailY += 18;
-      });
-    }
-
-    if (totals.paidBreakdownNote) {
-      ctx.fillStyle = '#047857';
-      ctx.font = 'italic 10.5px Arial, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(totals.paidBreakdownNote, summaryStartX + panelWidth - 12, curDetailY);
+        ctx.fillText(totals.paidBreakdownNote, summaryValueX, curDetailY);
+      }
     }
     curSummaryY += thisBoxHeight;
   }
@@ -1650,11 +1497,12 @@ const drawInvoiceSinglePage = (
   ctx.strokeRect(summaryStartX, curSummaryY, panelWidth, summaryRowHeight);
   ctx.fillStyle = isOverpaidFinal ? '#0369A1' : '#1E3A8A';
   ctx.font = 'bold 14.5px Arial, sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillText(isOverpaidFinal ? 'KHÁCH TRẢ THỪA:' : 'CÒN LẠI PHẢI THU:', summaryStartX + summaryColLeft, curSummaryY + summaryRowHeight / 2);
+  ctx.textAlign = 'left';
+  ctx.fillText(isOverpaidFinal ? 'KHÁCH TRẢ THỪA:' : 'CÒN LẠI PHẢI THU:', summaryLabelX, curSummaryY + summaryRowHeight / 2);
   ctx.fillStyle = isOverpaidFinal ? '#0369A1' : (totals.finalDebt > 0 ? '#DC2626' : '#059669');
   ctx.font = 'bold 20px Arial, sans-serif';
-  ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(Math.abs(totals.finalDebt || 0))} đ`, summaryStartX + panelWidth - 12, curSummaryY + summaryRowHeight / 2);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(Math.abs(totals.finalDebt || 0))} đ`, summaryValueX, curSummaryY + summaryRowHeight / 2);
   }
 
   return canvas.toDataURL('image/png');

@@ -29,6 +29,7 @@ import {
 } from '../utils/dailyBundleExportHelper';
 import { getLunarDateString } from '../utils/lunarCalendar';
 import { cleanDisplayNote } from '../utils/cleanNote';
+import { noteIndicatesReturn } from '../utils/debtAllocationHelper';
 
 const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransaction, onEditPayment }, ref) => {
   const popupModalRef = useRef(null);
@@ -284,22 +285,14 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
   };
 
   // Helper kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" / "Nhập hàng" hay không
+  // (chỉ xử lý hình dạng dòng báo cáo; phần nhận diện ghi chú dùng chung: noteIndicatesReturn ở debtAllocationHelper)
   const isReturnPayment = (item) => {
     if (!item) return false;
     const isDebt = item.type === 'debt';
     if (isDebt) return false;
-    const note = (item.note || item.rawObj?.note || '').toLowerCase();
-    const details = (item.details || item.rawObj?.details || '').toLowerCase();
-    const hasReturnTag = (str) =>
-      str.includes('[trả]') ||
-      str.includes('[nhập]') ||
-      str.includes('[trả lại hàng]') ||
-      str.includes('[trả hàng nhanh]') ||
-      str.includes('[trả hàng]') ||
-      str.includes('[nhập hàng]') ||
-      str.includes('trả hàng') ||
-      str.includes('trả lại');
-    return hasReturnTag(note) || hasReturnTag(details);
+    const note = item.note || item.rawObj?.note || '';
+    const details = item.details || item.rawObj?.details || '';
+    return noteIndicatesReturn(note) || noteIndicatesReturn(details);
   };
 
   // Helper phân loại 4 trạng thái giao dịch: 'edited' (Đã sửa) | 'return' (Trả hàng) | 'payment' (Thu nợ) | 'debt' (Đơn nợ mới)

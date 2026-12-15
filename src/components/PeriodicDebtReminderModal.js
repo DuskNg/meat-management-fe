@@ -15,7 +15,7 @@ import { COLORS, FONTS, SHADOWS } from '../theme';
 import { api } from '../api/client';
 import { showGlobalToast } from '../store/toastStore';
 import { drawDebtImageCanvas, parseDDMMYYYY } from '../utils/debtImageDrawer';
-import { allocateDebtFIFO } from '../utils/debtAllocationHelper';
+import { allocateDebtFIFO, isReturnPayment } from '../utils/debtAllocationHelper';
 import {
   downloadOrShareMultipleImages,
   downloadOrShareImage,
@@ -272,18 +272,6 @@ export const generateCustomerDebtText = ({
     return true;
   });
 
-  // Helper nhận diện khoản trả lại hàng
-  const isReturn = (p) => {
-    const note = p?.note || '';
-    return (
-      (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) ||
-      note.includes('[Trả hàng nhanh]') ||
-      note.includes('[Trả hàng]') ||
-      note.toLowerCase().startsWith('trả hàng') ||
-      note.toLowerCase().startsWith('trả lại hàng')
-    );
-  };
-
   // 2. Gom tiền mua thịt theo từng ngày
   const dayMap = {};
   filteredTrans.forEach((t) => {
@@ -304,7 +292,7 @@ export const generateCustomerDebtText = ({
 
   // 3. Gom tiền hàng trả theo ngày phát sinh trả hàng trong khoảng lọc
   (payList || []).forEach((p) => {
-    if (isReturn(p)) {
+    if (isReturnPayment(p)) {
       const pDate = new Date(p.paidAt);
       if (isNaN(pDate.getTime())) return;
       if (fromD && toD && (pDate < fromD || pDate > toD)) return;
@@ -347,7 +335,7 @@ export const generateCustomerDebtText = ({
   let totalPaymentAmount = 0;
 
   (payList || []).forEach((p) => {
-    if (!isReturn(p)) {
+    if (!isReturnPayment(p)) {
       const pDate = new Date(p.paidAt);
       if (isNaN(pDate.getTime())) return;
       if (fromD && toD && (pDate < fromD || pDate > toD)) return;

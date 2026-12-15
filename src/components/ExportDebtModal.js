@@ -24,7 +24,7 @@ import { isChiTuyetToanNgaCustomer, buildChiTuyetDailyMessage } from '../utils/d
 import { downloadOrShareImage, downloadOrShareMultipleImages, isMobileDevice } from '../utils/imageShareHelper';
 import { getLunarDateString } from '../utils/lunarCalendar';
 import { auditExportDebtData } from '../utils/debtExportAuditHelper';
-import { buildExportDayGroupsWithFIFO, allocateDebtFIFO } from '../utils/debtAllocationHelper';
+import { buildExportDayGroupsWithFIFO, allocateDebtFIFO, isReturnPayment, parseReturnItems } from '../utils/debtAllocationHelper';
 import { generatePortalStyleDebtImage } from '../utils/portalInvoiceCanvas';
 
 // Helper: lấy ngày hôm nay dạng DD/MM/YYYY
@@ -161,201 +161,6 @@ const formatPaymentNote = (note, paidAt) => {
     }
   }
   return trimNote;
-};
-
-// Helper kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" / "Nhập hàng" hay không
-const isReturnPayment = (p) => {
-  if (!p) return false;
-  const trimNote = (p.note || '').trim().toLowerCase();
-  return (
-    trimNote.includes('[trả]') ||
-    trimNote.includes('[nhập]') ||
-    trimNote.includes('[trả lại hàng]') ||
-    trimNote.includes('[trả hàng nhanh]') ||
-    trimNote.includes('[trả hàng]') ||
-    trimNote.includes('[nhập hàng]') ||
-    trimNote.includes('trả lại hàng') ||
-    trimNote.includes('trả hàng') ||
-    trimNote.includes('trả lại')
-  );
-};
-
-// Helper phân tích danh sách các món thịt trả lại từ ghi chú
-// Helper phân tích danh sách các món thịt trả lại từ ghi chú
-const parseReturnItems = (note, defaultAmount) => {
-  if (!note) return [{ type: 'RETURN', name: 'TRẢ HÀNG', quantity: null, price: null, amount: defaultAmount }];
-
-  const isNoteLevelImport = /\[nhập\]|\b(nhập hàng|nhập thịt|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit)\b/i.test(note || '');
-
-  // Loại bỏ các tag hệ thống và tiền tố
-  let text = note
-    .replace(/[-–—:\s]*\[[^\]]*(?:dọn dẹp|cloudinary|không xem được|ảnh\/video|đã xóa)[^\]]*\]/gi, '')
-    .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[NHẬP\]|\[TRẢ\]/gi, '')
-    .trim();
-  text = text.replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng|Nhập hàng)\s*[:-]?\s*/gi, '').trim();
-  if (!text) {
-    return [{
-      type: 'RETURN',
-      name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-      quantity: null,
-      price: null,
-      amount: defaultAmount,
-    }];
-  }
-
-  // Hàm phụ chuẩn hóa tên món và gắn tiền tố tương ứng NHẬP: hoặc TRẢ:
-  const formatReturnItemName = (rawName, isPartImport) => {
-    let clean = (rawName || '').trim();
-    clean = clean.replace(/\(\s*[\d.,]+\s*[đ₫kKVND]?\s*\)/gi, ' ').trim();
-    clean = clean.replace(/\s*[xX×*]\s*[\d.,]+\s*(?:k|đ|₫|vnd)?\b/gi, ' ').trim();
-    clean = clean.replace(/^(TRẢ HÀNG NHANH|TRẢ LẠI HÀNG|TRẢ HÀNG|TRẢ LẠI|TRẢ|NHẬP HÀNG|NHẬP THỊT|NHẬP)\s*[:-]?\s*/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*(?:NHẬP HÀNG|NHẬP THỊT|NHẬP TÁI(?:\s*\d+)?|NHẬP GẦU(?:\s*\d+)?|NHẬP\s+[a-zA-ZÀ-ỹ]+(?:\s*\d+)?)\s*$/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*\d+(?:[.,]\d+)?\s*(?:kg|kilo)?\s+[a-zA-ZÀ-ỹ\s()]+\s*$/gi, ' ').trim();
-    clean = clean.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '').trim().toUpperCase();
-
-    if (isPartImport || isNoteLevelImport) {
-      return clean ? `NHẬP: ${clean}` : 'NHẬP HÀNG';
-    }
-    return clean ? `TRẢ: ${clean}` : 'TRẢ HÀNG';
-  };
-
-  // Tách nhiều món nếu phân tách bởi dấu phẩy
-  const parts = text.split(/,\s*(?=[a-zA-Z\d\u00C0-\u1EF9])/);
-  const results = [];
-
-  for (let part of parts) {
-    part = part.trim();
-    if (!part) continue;
-
-    const isPartImport = /\b(nhập hàng|nhập thịt|nhập tái|nhập gầu|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit|nhap)\b/i.test(part) || isNoteLevelImport;
-
-    // 1. Kiểm tra định dạng cũ: <số lượng><đơn vị> <tên thịt> (<thành tiền>)
-    // Ví dụ: '2.61kg Tái (bò) (626.400 đ)'
-    const oldFormatRegex = /^(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s+(.+?)(?:\s*\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\))?(?:\s*[-–—:]\s*(.*))?$/i;
-    const oldMatch = part.match(oldFormatRegex);
-    if (oldMatch) {
-      const tokenAfter = oldMatch[2].trim();
-      const startsWithNumber = /^\d+/.test(tokenAfter);
-      if (!startsWithNumber) {
-        const qty = parseFloat(oldMatch[1].replace(',', '.'));
-        let rawProdName = oldMatch[2].trim();
-        const amtStr = oldMatch[3] ? oldMatch[3].replace(/\./g, '').replace(/,/g, '') : null;
-        let amt = amtStr ? parseFloat(amtStr) : 0;
-        if (!amt) {
-          const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-          if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-        }
-        if (!amt && parts.length === 1) amt = defaultAmount;
-        const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-        results.push({
-          type: 'RETURN',
-          name: formatReturnItemName(rawProdName, isPartImport),
-          quantity: !isNaN(qty) ? qty : null,
-          price: price,
-          amount: amt,
-        });
-        continue;
-      }
-    }
-
-    // 2. Kiểm tra định dạng nhập nhanh: <tên thịt> <đơn giá> <số lượng>[kg][(ghi chú)]
-    // Ví dụ: 'gầu 210 13.87kg', 'gầu 210 13.87(C)', 'gầu 210 7.42', 'lạm 145 6.69kg'
-    let amtFromParen = null;
-    const parenAmtMatch = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\)\s*$/i);
-    if (parenAmtMatch) {
-      amtFromParen = parseFloat(parenAmtMatch[1].replace(/\./g, '').replace(/,/g, ''));
-      part = part.slice(0, part.lastIndexOf(parenAmtMatch[0])).trim();
-    }
-
-    const quickMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?\s*[kK]?)\s+([\d]+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (quickMatch) {
-      let rawProdName = quickMatch[1].trim();
-      const extraNote = quickMatch[4] ? ` ${quickMatch[4].trim()}` : '';
-      if (extraNote) rawProdName += extraNote;
-
-      const num1Str = quickMatch[2].trim().toLowerCase().replace('k', '');
-      const num2Str = quickMatch[3].trim().replace(',', '.');
-
-      let num1 = parseFloat(num1Str.replace(',', '.'));
-      let num2 = parseFloat(num2Str);
-
-      let price = null;
-      let qty = null;
-
-      if (num1 >= 50 && num2 < 50) {
-        price = num1 < 1000 ? num1 * 1000 : num1;
-        qty = num2;
-      } else if (num2 >= 50 && num1 < 50) {
-        price = num2 < 1000 ? num2 * 1000 : num2;
-        qty = num1;
-      } else {
-        if (num1 >= 50) {
-          price = num1 < 1000 ? num1 * 1000 : num1;
-          qty = num2;
-        } else {
-          qty = num1;
-          price = num2 < 1000 ? num2 * 1000 : num2;
-        }
-      }
-
-      let amt = amtFromParen;
-      if (!amt && qty && price) {
-        amt = Math.round(qty * price);
-      }
-      if (!amt && parts.length === 1 && defaultAmount) {
-        amt = defaultAmount;
-      }
-
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: qty,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    // 3. Nếu chỉ có <tên thịt> <số lượng>kg (không có đơn giá ghi trong ghi chú)
-    const nameQtyMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (nameQtyMatch) {
-      let rawProdName = nameQtyMatch[1].trim();
-      if (nameQtyMatch[3]) rawProdName += ` ${nameQtyMatch[3].trim()}`;
-      const qty = parseFloat(nameQtyMatch[2].replace(',', '.'));
-      let amt = amtFromParen;
-      if (!amt) {
-        const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-        if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-      }
-      if (!amt && parts.length === 1) amt = defaultAmount;
-      const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: !isNaN(qty) ? qty : null,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    // 4. Fallback không tách được số: Giữ tên gốc
-    results.push({
-      type: 'RETURN',
-      name: formatReturnItemName(part, isPartImport),
-      quantity: null,
-      price: null,
-      amount: parts.length === 1 ? defaultAmount : 0,
-    });
-  }
-
-  return results.length > 0 ? results : [{
-    type: 'RETURN',
-    name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-    quantity: null,
-    price: null,
-    amount: defaultAmount,
-  }];
 };
 
 // Helper tính toán tổng hợp sản lượng thịt theo từng loại trong khoảng thời gian đã lọc (chỉ tính thịt thực tế)
@@ -541,12 +346,48 @@ const computeDetailedVolumeSummary = (filteredTrans, filteredPays) => {
     .filter(it => it.quantity > 0)
     .sort((a, b) => b.amount - a.amount || b.quantity - a.quantity);
 
+  // Phát hiện các loại thịt xuất hiện với từ 2 mức đơn giá trở lên trong khoảng lọc
+  const byMeatName = {};
+  items.forEach((it) => {
+    const normKey = (it.name || '').trim().toLowerCase();
+    if (!normKey) return;
+    if (!byMeatName[normKey]) {
+      byMeatName[normKey] = { name: it.name, entries: [] };
+    }
+    byMeatName[normKey].entries.push({
+      price: it.price,
+      quantity: it.quantity,
+      amount: it.amount,
+    });
+  });
+
+  const multiPriceWarnings = Object.values(byMeatName)
+    .filter((grp) => grp.entries.length >= 2)
+    .map((grp) => ({
+      name: grp.name,
+      entries: grp.entries.sort((a, b) => a.price - b.price),
+    }));
+
   return {
     items,
     grandTotalQty: Math.round(grandTotalQty * 100) / 100,
     grandTotalAmount: Math.round(grandTotalAmount),
     quickMoneyList,
+    multiPriceWarnings,
   };
+};
+
+// Helper định dạng danh sách cảnh báo cùng 1 loại thịt nhưng có nhiều mức đơn giá khác nhau
+const formatMultiPriceWarningDetails = (multiPriceWarnings = []) => {
+  if (!Array.isArray(multiPriceWarnings) || multiPriceWarnings.length === 0) return '';
+  return multiPriceWarnings
+    .map((w) => {
+      const priceParts = w.entries
+        .map((e) => `${new Intl.NumberFormat('vi-VN').format(e.price)} đ (${formatVolumeQty(e.quantity)} kg)`)
+        .join('  |  ');
+      return `• ${w.name}: ${priceParts}`;
+    })
+    .join('\n');
 };
 
 // Helper định dạng văn bản bảng sản lượng gửi Zalo / SMS
@@ -756,7 +597,7 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
   // State phục vụ tính năng Xuất sản lượng riêng (4 cột: Mặt hàng | Số kg | Đơn giá | Thành tiền)
   const [volumeImageUri, setVolumeImageUri] = useState(null);
   const [volumeGenerating, setVolumeGenerating] = useState(false);
-  const [volumeSummary, setVolumeSummary] = useState({ items: [], grandTotalQty: 0, grandTotalAmount: 0, quickMoneyList: [] });
+  const [volumeSummary, setVolumeSummary] = useState({ items: [], grandTotalQty: 0, grandTotalAmount: 0, quickMoneyList: [], multiPriceWarnings: [] });
   const [isVolumeCopied, setIsVolumeCopied] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -1055,15 +896,34 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
       const summary = computeDetailedVolumeSummary(filteredTrans, filteredPays);
       setVolumeSummary(summary);
 
-      // Kích hoạt Pop-up cảnh báo nếu trong bộ lọc có khoản tiền hàng
-      if (triggerPopup && summary.quickMoneyList && summary.quickMoneyList.length > 0) {
-        const totalQuick = summary.quickMoneyList.reduce((sum, item) => sum + (item.amount || 0), 0);
-        popupRef.current?.show({
-          type: 'info',
-          title: '⚠️ CÓ KHOẢN TIỀN HÀNG (KHÔNG CÓ SỐ KG)',
-          message: `Trong bộ lọc này phát hiện ${summary.quickMoneyList.length} khoản ghi nợ dạng "Tiền hàng" với tổng số tiền ${new Intl.NumberFormat('vi-VN').format(totalQuick)} đ.\n\nDo các khoản này không có số kg chi tiết nên hệ thống không đưa vào bảng sản lượng thịt.`,
-          confirmText: 'ĐÃ HIỂU',
-        });
+      // Kích hoạt Pop-up cảnh báo nếu có khoản tiền hàng HOẶC có cùng 1 loại thịt nhưng nhiều mức đơn giá khác nhau
+      if (triggerPopup) {
+        const hasQuickMoney = summary.quickMoneyList && summary.quickMoneyList.length > 0;
+        const hasMultiPrice = summary.multiPriceWarnings && summary.multiPriceWarnings.length > 0;
+        if (hasMultiPrice || hasQuickMoney) {
+          const sections = [];
+          if (hasMultiPrice) {
+            sections.push(
+              `Phát hiện ${summary.multiPriceWarnings.length} loại thịt có nhiều mức đơn giá khác nhau (đang tách thành các dòng riêng):\n${formatMultiPriceWarningDetails(summary.multiPriceWarnings)}`
+            );
+          }
+          if (hasQuickMoney) {
+            const totalQuick = summary.quickMoneyList.reduce((sum, item) => sum + (item.amount || 0), 0);
+            sections.push(
+              `Phát hiện ${summary.quickMoneyList.length} khoản ghi nợ dạng "Tiền hàng" (tổng ${new Intl.NumberFormat('vi-VN').format(totalQuick)} đ) không có số kg nên không đưa vào bảng sản lượng.`
+            );
+          }
+          popupRef.current?.show({
+            type: 'info',
+            title: hasMultiPrice && hasQuickMoney
+              ? '⚠️ LƯU Ý BẢNG SẢN LƯỢNG'
+              : hasMultiPrice
+                ? '⚠️ CÙNG LOẠI THỊT NHƯNG KHÁC ĐƠN GIÁ'
+                : '⚠️ CÓ KHOẢN TIỀN HÀNG (KHÔNG CÓ SỐ KG)',
+            message: sections.join('\n\n'),
+            confirmText: 'ĐÃ HIỂU',
+          });
+        }
       }
 
       // Chuẩn bị Canvas vẽ ảnh
@@ -1503,8 +1363,8 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
     await doActualDownloadImage();
   };
 
-  // Xử lý tải ảnh Bảng sản lượng hoặc gửi qua Zalo
-  const handleDownloadVolumeImage = async () => {
+  // Thực thi tải/chia sẻ ảnh Bảng sản lượng
+  const performDownloadVolumeImage = async () => {
     if (!volumeImageUri) return;
 
     const safeName = customer?.name?.replace(/\s+/g, '_') || 'Khach';
@@ -1527,6 +1387,29 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
       phone: customer?.phone,
       customerName: customer?.name,
     });
+  };
+
+  // Xử lý tải ảnh Bảng sản lượng hoặc gửi qua Zalo (bắt buộc cảnh báo nếu có cùng 1 loại thịt nhưng khác đơn giá)
+  const handleDownloadVolumeImage = async () => {
+    if (!volumeImageUri) return;
+
+    const multiWarnings = volumeSummary?.multiPriceWarnings || [];
+    if (multiWarnings.length > 0) {
+      const detailLines = formatMultiPriceWarningDetails(multiWarnings);
+      popupRef.current?.show({
+        type: 'confirm',
+        title: '⚠️ CÙNG LOẠI THỊT NHƯNG KHÁC ĐƠN GIÁ',
+        message: `Trong bảng sản lượng đang có ${multiWarnings.length} loại thịt áp dụng nhiều mức đơn giá khác nhau:\n\n${detailLines}\n\nBạn hãy kiểm tra lại đơn giá trước khi xuất/gửi ảnh cho khách nhé!`,
+        confirmText: 'Vẫn xuất ảnh',
+        cancelText: 'Kiểm tra lại',
+        onConfirm: () => {
+          performDownloadVolumeImage();
+        },
+      });
+      return;
+    }
+
+    await performDownloadVolumeImage();
   };
 
   // Xử lý sao chép văn bản Bảng sản lượng vào Clipboard
@@ -1556,16 +1439,33 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
     }
   };
 
-  // Chuyển nhanh sang tab Xuất sản lượng và kích hoạt thông báo nếu có khoản tiền hàng
+  // Chuyển nhanh sang tab Xuất sản lượng và kích hoạt thông báo nếu có cùng loại thịt khác đơn giá / khoản tiền hàng
   const handleSwitchToVolumeTab = (overrideSummary) => {
     setActiveTab('volume');
     const targetSummary = overrideSummary || volumeSummary;
-    if (targetSummary.quickMoneyList && targetSummary.quickMoneyList.length > 0) {
-      const totalQuick = targetSummary.quickMoneyList.reduce((sum, item) => sum + (item.amount || 0), 0);
+    const hasQuickMoney = targetSummary.quickMoneyList && targetSummary.quickMoneyList.length > 0;
+    const hasMultiPrice = targetSummary.multiPriceWarnings && targetSummary.multiPriceWarnings.length > 0;
+    if (hasMultiPrice || hasQuickMoney) {
+      const sections = [];
+      if (hasMultiPrice) {
+        sections.push(
+          `Phát hiện ${targetSummary.multiPriceWarnings.length} loại thịt có nhiều mức đơn giá khác nhau (đang tách thành các dòng riêng):\n${formatMultiPriceWarningDetails(targetSummary.multiPriceWarnings)}`
+        );
+      }
+      if (hasQuickMoney) {
+        const totalQuick = targetSummary.quickMoneyList.reduce((sum, item) => sum + (item.amount || 0), 0);
+        sections.push(
+          `Phát hiện ${targetSummary.quickMoneyList.length} khoản ghi nợ dạng "Tiền hàng" với tổng số tiền ${new Intl.NumberFormat('vi-VN').format(totalQuick)} đ (không có số kg nên không đưa vào bảng sản lượng).`
+        );
+      }
       popupRef.current?.show({
         type: 'info',
-        title: '⚠️ CÓ KHOẢN TIỀN HÀNG (KHÔNG CÓ SỐ KG)',
-        message: `Trong bộ lọc này phát hiện ${targetSummary.quickMoneyList.length} khoản ghi nợ dạng "Tiền hàng" với tổng số tiền ${new Intl.NumberFormat('vi-VN').format(totalQuick)} đ.\n\nDo các khoản này không có số kg chi tiết nên hệ thống không đưa vào bảng sản lượng thịt.`,
+        title: hasMultiPrice && hasQuickMoney
+          ? '⚠️ LƯU Ý BẢNG SẢN LƯỢNG'
+          : hasMultiPrice
+            ? '⚠️ CÙNG LOẠI THỊT NHƯNG KHÁC ĐƠN GIÁ'
+            : '⚠️ CÓ KHOẢN TIỀN HÀNG (KHÔNG CÓ SỐ KG)',
+        message: sections.join('\n\n'),
         confirmText: 'ĐÃ HIỂU',
       });
     }
@@ -2292,6 +2192,21 @@ const ExportDebtModal = forwardRef(({ onRefresh }, ref) => {
                       </View>
                     </View>
                   </View>
+
+                  {/* THÔNG BÁO CẢNH BÁO CÙNG 1 LOẠI THỊT NHƯNG ĐƠN GIÁ KHÁC NHAU (NẾU CÓ) */}
+                  {volumeSummary.multiPriceWarnings && volumeSummary.multiPriceWarnings.length > 0 && (
+                    <View style={styles.volumeWarningCard}>
+                      <Text style={styles.volumeWarningIcon}>⚠️</Text>
+                      <View style={styles.volumeWarningTextCol}>
+                        <Text style={styles.volumeWarningTitle}>
+                          PHÁT HIỆN {volumeSummary.multiPriceWarnings.length} LOẠI THỊT CÓ ĐƠN GIÁ KHÁC NHAU
+                        </Text>
+                        <Text style={styles.volumeWarningDesc}>
+                          {formatMultiPriceWarningDetails(volumeSummary.multiPriceWarnings)}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
 
                   {/* THÔNG BÁO CẢNH BÁO KHOẢN TIỀN HÀNG (NẾU CÓ) */}
                   {volumeSummary.quickMoneyList && volumeSummary.quickMoneyList.length > 0 && (

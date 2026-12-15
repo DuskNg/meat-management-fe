@@ -912,12 +912,13 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
                 </>
               )}
             </View>
+            {/* Nút đóng chuẩn góc phải thay cho nút Xóa (tránh bấm nhầm xóa NCC) */}
             <TouchableOpacity
-              style={[styles.btnDeleteSupplierHeader, isMobile && styles.btnDeleteSupplierHeaderMobile]}
-              onPress={confirmDeleteSupplierFromHistory}
+              style={styles.headerCloseCircleBtn}
+              onPress={() => setVisible(false)}
               activeOpacity={0.7}
             >
-              <Text style={styles.btnDeleteSupplierHeaderText}>{isMobile ? '🗑️ Xóa' : '🗑️ Xóa NCC'}</Text>
+              <Text style={styles.headerCloseCircleText}>✕</Text>
             </TouchableOpacity>
           </View>
 
@@ -1231,14 +1232,26 @@ const SupplierHistoryModal = forwardRef(({ supplier, onRefresh }, ref) => {
                 </>
               }
               ListFooterComponent={
-                filteredHistory && filteredHistory.length > 0 ? (
-                  <View style={styles.tableFooterRow}>
-                    <Text style={styles.tableFooterText}>
-                      Tổng cộng: <Text style={styles.tableFooterBold}>{filteredHistory.length}</Text> giao dịch
-                      {typeFilter === 'DEBT' ? ' (nhập hàng)' : (typeFilter === 'PAYMENT' ? ' (thanh toán)' : '')}
-                    </Text>
+                <View>
+                  {filteredHistory && filteredHistory.length > 0 && (
+                    <View style={styles.tableFooterRow}>
+                      <Text style={styles.tableFooterText}>
+                        Tổng cộng: <Text style={styles.tableFooterBold}>{filteredHistory.length}</Text> giao dịch
+                        {typeFilter === 'DEBT' ? ' (nhập hàng)' : (typeFilter === 'PAYMENT' ? ' (thanh toán)' : '')}
+                      </Text>
+                    </View>
+                  )}
+                  {/* Đặt nút Xóa NCC tách biệt ở cuối vùng cuộn để tránh tuyệt đối thao tác bấm nhầm */}
+                  <View style={styles.dangerZoneFooter}>
+                    <TouchableOpacity
+                      style={styles.btnDeleteSupplierFooter}
+                      onPress={confirmDeleteSupplierFromHistory}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.btnDeleteSupplierFooterText}>🗑️ Xóa nhà cung cấp này</Text>
+                    </TouchableOpacity>
                   </View>
-                ) : null
+                </View>
               }
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
@@ -1425,20 +1438,39 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-start',
   },
-  btnDeleteSupplierHeader: {
+  // Nút đóng tròn tinh tế góc trên phải header (chuẩn thiết kế modal)
+  headerCloseCircleBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCloseCircleText: {
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: '#475569',
+  },
+  // Vùng thao tác xóa NCC đặt tận đáy vùng cuộn để tránh bấm nhầm
+  dangerZoneFooter: {
+    marginTop: 18,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    alignItems: 'center',
+  },
+  btnDeleteSupplierFooter: {
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 8,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
-    paddingVertical: 5,
-    paddingHorizontal: 9,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
   },
-  btnDeleteSupplierHeaderText: {
+  btnDeleteSupplierFooterText: {
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '600',
     color: '#DC2626',
   },
   filterBar: {

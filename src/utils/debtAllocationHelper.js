@@ -1,18 +1,46 @@
 // meat-management-fe/src/utils/debtAllocationHelper.js
+//
+// ⚠️ NGUỒN DUY NHẤT để nhận diện / bóc tách phiếu "Trả hàng – Nhập hàng" từ ghi chú (note) của payment.
+// Mọi màn hình (app, ảnh xuất công nợ, báo cáo, portal...) PHẢI import từ file này,
+// KHÔNG tự viết lại bản sao cục bộ: { isReturnPayment, noteIndicatesReturn, parseReturnItems }.
 
 /**
- * Kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" hay không
+ * Các dấu hiệu (viết thường) cho biết một ghi chú thuộc phiếu "Trả hàng / Nhập hàng".
+ * Muốn thêm/bớt cách nhận diện thì chỉ sửa ở đây để các màn hình luôn nhất quán với nhau.
+ * Lưu ý: với khách hàng, ghi chú "nhập hàng" bản chất là khách trả hàng (làm giảm công nợ).
+ */
+export const RETURN_NOTE_MARKERS = [
+  // Thẻ chuẩn do hệ thống gắn khi duyệt / tạo phiếu
+  '[trả]',
+  '[nhập]',
+  '[trả lại hàng]',
+  '[trả hàng nhanh]',
+  '[trả hàng]',
+  '[nhập hàng]',
+  // Cách gõ tay thường gặp
+  'trả lại hàng',
+  'trả hàng',
+  'trả lại',
+  'hoàn hàng',
+  'nhập hàng',
+];
+
+/**
+ * Kiểm tra một chuỗi ghi chú thuần có phải ghi chú của phiếu "Trả hàng / Nhập hàng" hay không
+ * (không phân biệt hoa/thường). Dùng khi dữ liệu không có dạng { note } (vd: dòng báo cáo có thêm details).
+ */
+export const noteIndicatesReturn = (note) => {
+  const text = String(note || '').trim().toLowerCase();
+  if (!text) return false;
+  return RETURN_NOTE_MARKERS.some((marker) => text.includes(marker));
+};
+
+/**
+ * Kiểm tra xem một giao dịch/khoản thanh toán có phải là "Trả hàng" / "Nhập hàng" hay không
  */
 export const isReturnPayment = (p) => {
   if (!p) return false;
-  const trimNote = (p.note || '').trim();
-  return (
-    (trimNote.includes('[Trả lại hàng]') || trimNote.includes('[NHẬP]') || trimNote.includes('[TRẢ]')) ||
-    trimNote.includes('[Trả hàng nhanh]') ||
-    trimNote.includes('Trả lại hàng') ||
-    trimNote.includes('Trả hàng') ||
-    trimNote.includes('Trả lại')
-  );
+  return noteIndicatesReturn(p.note);
 };
 
 /**

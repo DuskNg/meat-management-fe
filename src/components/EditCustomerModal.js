@@ -27,6 +27,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
   const [roundQty1Decimal, setRoundQty1Decimal] = useState(false);
   const [addExtra5Percent, setAddExtra5Percent] = useState(false);
   const [requireSignature, setRequireSignature] = useState(false);
+  const [autoDeductPreviousOrder, setAutoDeductPreviousOrder] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -42,6 +43,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
       setRoundQty1Decimal(Boolean(customerData.roundQty1Decimal));
       setAddExtra5Percent(Boolean(customerData.addExtra5Percent));
       setRequireSignature(Boolean(customerData.requireSignature));
+      setAutoDeductPreviousOrder(Boolean(customerData.autoDeductPreviousOrder));
       setError('');
       setVisible(true);
     },
@@ -76,6 +78,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
         roundQty1Decimal,
         addExtra5Percent,
         requireSignature,
+        autoDeductPreviousOrder,
       });
 
       if (response.data.success) {
@@ -194,6 +197,25 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
                 </Text>
                 <Text style={styles.optionToggleDesc}>
                   Bật kiểm tra chữ ký nhận hàng khi duyệt đơn & tự động hiện cảnh báo trong Trung tâm Thông báo nếu có đơn chưa ký nhận.
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            {/* Tùy chọn tự động trừ đúng số tiền của 1 đơn nợ cũ gần nhất thuộc ngày trước khi thêm đơn mới */}
+            <TouchableOpacity
+              style={[styles.optionToggleRow, autoDeductPreviousOrder && styles.optionToggleRowActive]}
+              onPress={() => setAutoDeductPreviousOrder((prev) => !prev)}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.optionCheckbox, autoDeductPreviousOrder && styles.optionCheckboxActive]}>
+                {autoDeductPreviousOrder && <Text style={styles.optionCheckboxTick}>✓</Text>}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionToggleTitle}>
+                  Tự động trừ đơn cũ khi thêm đơn mới
+                </Text>
+                <Text style={styles.optionToggleDesc}>
+                  Dành cho khách cộng dồn đơn cũ vào hóa đơn hôm sau: khi tạo đơn mới sẽ tự tạo phiếu trừ đúng tiền của 1 đơn gần nhất thuộc ngày trước (không trừ đơn cùng ngày).
                 </Text>
               </View>
             </TouchableOpacity>

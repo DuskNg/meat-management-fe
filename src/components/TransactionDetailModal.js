@@ -23,6 +23,7 @@ import { showGlobalToast } from '../store/toastStore';
 import { hasPin, isSessionValid } from '../store/pinStore';
 import { isChiTuyetToanNgaCustomer, buildChiTuyetDailyMessage } from '../utils/debtMessageHelper';
 import { getLunarDateString } from '../utils/lunarCalendar';
+import { isReturnPayment } from '../utils/debtAllocationHelper';
 
 /**
  * Modal hiển thị chi tiết tất cả giao dịch trong một ngày.
@@ -122,18 +123,11 @@ const TransactionDetailModal = forwardRef(({
     return resolveMediaUrl(path);
   };
 
-  // Helper phân loại Trả hàng
-  const isReturnGoodsItem = (item) => {
-    if (!item) return false;
-    const note = item.note || '';
-    return note.includes('Trả hàng') || note.includes('Trả lại') || (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) || note.includes('[Trả hàng nhanh]');
-  };
-
   // Mở modal xem ảnh hóa đơn phóng to
   const handleViewInvoices = (t, initialIndex = 0) => {
     const viewer = invoiceImageViewerModalRef?.current || internalViewerRef.current;
     if (viewer && t.invoices && t.invoices.length > 0) {
-      const isRet = isReturnGoodsItem(t);
+      const isRet = isReturnPayment(t);
       const custName = currentCustomerName || t.customer?.name || 'Khách hàng';
       const entries = (t.items && t.items.length > 0)
         ? t.items.map((it) => {
@@ -506,7 +500,7 @@ const TransactionDetailModal = forwardRef(({
 
     dayPays.forEach((p) => {
       const amt = parseFloat(p.amount || 0);
-      if (isReturnGoodsItem(p)) {
+      if (isReturnPayment(p)) {
         totalR += amt;
         let cleanNote = p.note ? p.note.replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[TRẢ\]|\[NHẬP\]/gi, '').trim() : '';
         cleanNote = cleanNote.replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng)\s*[:-]?\s*/gi, '').trim();
@@ -560,7 +554,7 @@ const TransactionDetailModal = forwardRef(({
   if (hasDebt) {
     transactions.forEach((t) => {
       (t.allocations || []).forEach((alloc) => {
-        if (isReturnGoodsItem(alloc)) {
+        if (isReturnPayment(alloc)) {
           returnDeducted += parseFloat(alloc.amount || 0);
         } else {
           paymentDeducted += parseFloat(alloc.amount || 0);
@@ -568,8 +562,8 @@ const TransactionDetailModal = forwardRef(({
       });
     });
 
-    const returnPaymentsOnDay = payments.filter((p) => isReturnGoodsItem(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
-    const normalPaymentsOnDay = payments.filter((p) => !isReturnGoodsItem(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+    const returnPaymentsOnDay = payments.filter((p) => isReturnPayment(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+    const normalPaymentsOnDay = payments.filter((p) => !isReturnPayment(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
 
     if (returnDeducted === 0 && returnPaymentsOnDay > 0) {
       returnDeducted = Math.min(returnPaymentsOnDay, totalDebt);
@@ -578,8 +572,8 @@ const TransactionDetailModal = forwardRef(({
       paymentDeducted = Math.min(normalPaymentsOnDay, Math.max(0, totalDebt - returnDeducted));
     }
   } else {
-    returnDeducted = payments.filter((p) => isReturnGoodsItem(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
-    paymentDeducted = payments.filter((p) => !isReturnGoodsItem(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+    returnDeducted = payments.filter((p) => isReturnPayment(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+    paymentDeducted = payments.filter((p) => !isReturnPayment(p)).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
   }
 
   return (
@@ -767,7 +761,7 @@ const TransactionDetailModal = forwardRef(({
                     <View style={styles.allocationBox}>
                       <Text style={styles.allocationTitle}>🔗 Đã khấu trừ từ các lần trả:</Text>
                       {t.allocations.map((alloc, aIdx) => {
-                        const isRet = alloc.note?.includes('Trả hàng') || alloc.note?.includes('Trả lại');
+                        const isRet = isReturnPayment(alloc);
                         return (
                           <Text key={aIdx} style={styles.allocationItem}>
                             • {isRet ? 'Trừ trả hàng' : 'Đã trả'} <Text style={styles.boldText}>{formatCurrency(alloc.amount)}</Text> vào ngày {toDateKey(alloc.date)}
@@ -824,10 +818,10 @@ const TransactionDetailModal = forwardRef(({
           )}
 
           {/* ── DANH SÁCH HÀNG TRẢ LẠI ── */}
-          {payments.filter((p) => isReturnGoodsItem(p)).length > 0 && (
+          {payments.filter((p) => isReturnPayment(p)).length > 0 && (
             <View style={styles.section}>
               <Text style={[styles.sectionTitle, { color: '#C2410C' }]}>↩️ Hàng khách trả lại</Text>
-              {payments.filter((p) => isReturnGoodsItem(p)).map((p, pIdx) => (
+              {payments.filter((p) => isReturnPayment(p)).map((p, pIdx) => (
                 <View key={p.id || pIdx} style={[styles.paymentCard, styles.paymentCardReturnGoods]}>
                   <View style={styles.transCardHeader}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
@@ -941,10 +935,10 @@ const TransactionDetailModal = forwardRef(({
           )}
 
           {/* ── DANH SÁCH LƯỢT THU TIỀN ── */}
-          {payments.filter((p) => !isReturnGoodsItem(p)).length > 0 && (
+          {payments.filter((p) => !isReturnPayment(p)).length > 0 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>💵 Thu tiền khách trả nợ</Text>
-              {payments.filter((p) => !isReturnGoodsItem(p)).map((p, pIdx) => (
+              {payments.filter((p) => !isReturnPayment(p)).map((p, pIdx) => (
                 <View key={p.id || pIdx} style={styles.paymentCard}>
                   <View style={styles.transCardHeader}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>

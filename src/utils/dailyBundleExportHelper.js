@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { api } from '../api/client';
 import { downloadOrShareMultipleImages, isMobileDevice } from './imageShareHelper';
 import { showGlobalToast } from '../store/toastStore';
+import { isReturnPayment, parseReturnItems } from './debtAllocationHelper';
 
 // Định dạng hiển thị tiền VNĐ
 const formatCurrency = (amount) => {
@@ -90,193 +91,6 @@ const extractPaymentTargetDate = (p, fallbackDateStr) => {
   }
 
   return fallbackDateStr || '';
-};
-
-// Kiểm tra khoản thanh toán có phải trả hàng không
-const isReturnPayment = (p) => {
-  if (!p) return false;
-  const note = (p.note || '').trim();
-  return (
-    (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) ||
-    note.includes('[Trả hàng nhanh]') ||
-    note.includes('[Trả hàng]') ||
-    note.startsWith('Trả hàng') ||
-    note.startsWith('Trả lại hàng')
-  );
-};
-
-// Bóc tách chi tiết các món hàng khách trả từ ghi chú
-const parseReturnItems = (note, defaultAmount = 0) => {
-  if (!note) {
-    return [{
-      type: 'RETURN',
-      name: 'TRẢ HÀNG',
-      quantity: null,
-      price: null,
-      amount: defaultAmount,
-    }];
-  }
-
-  const isNoteLevelImport = /\b(nhập hàng|nhập thịt|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit)\b/i.test(note || '');
-
-  let text = note
-    .replace(/[-–—:\s]*\[[^\]]*(?:dọn dẹp|cloudinary|không xem được|ảnh\/video|đã xóa)[^\]]*\]/gi, '')
-    .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[NHẬP\]|\[TRẢ\]/gi, '')
-    .trim();
-  const parts = text.split(/[,;\n]/).map(p => p.trim()).filter(Boolean);
-
-  if (parts.length === 0) {
-    return [{
-      type: 'RETURN',
-      name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-      quantity: null,
-      price: null,
-      amount: defaultAmount,
-    }];
-  }
-
-  // Hàm phụ chuẩn hóa tên món và gắn tiền tố tương ứng NHẬP: hoặc TRẢ:
-  const formatReturnItemName = (rawName, isPartImport) => {
-    let clean = (rawName || '').trim();
-    clean = clean.replace(/\(\s*[\d.,]+\s*[đ₫kKVND]?\s*\)/gi, ' ').trim();
-    clean = clean.replace(/\s*[xX×*]\s*[\d.,]+\s*(?:k|đ|₫|vnd)?\b/gi, ' ').trim();
-    clean = clean.replace(/^(TRẢ HÀNG NHANH|TRẢ LẠI HÀNG|TRẢ HÀNG|TRẢ LẠI|TRẢ|NHẬP HÀNG|NHẬP THỊT|NHẬP)\s*[:-]?\s*/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*(?:NHẬP HÀNG|NHẬP THỊT|NHẬP TÁI(?:\s*\d+)?|NHẬP GẦU(?:\s*\d+)?|NHẬP\s+[a-zA-ZÀ-ỹ]+(?:\s*\d+)?)\s*$/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*\d+(?:[.,]\d+)?\s*(?:kg|kilo)?\s+[a-zA-ZÀ-ỹ\s()]+\s*$/gi, ' ').trim();
-    clean = clean.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '').trim().toUpperCase();
-
-    if (isPartImport || isNoteLevelImport) {
-      return clean ? `NHẬP: ${clean}` : 'NHẬP HÀNG';
-    }
-    return clean ? `TRẢ: ${clean}` : 'TRẢ HÀNG';
-  };
-
-  const results = [];
-
-  for (let part of parts) {
-    const isPartImport = /\b(nhập hàng|nhập thịt|nhập tái|nhập gầu|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit|nhap)\b/i.test(part) || isNoteLevelImport;
-
-    const oldFormatRegex = /^(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s+(.+?)(?:\s*\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\))?(?:\s*[-–—:]\s*(.*))?$/i;
-    const oldMatch = part.match(oldFormatRegex);
-    if (oldMatch) {
-      const tokenAfter = oldMatch[2].trim();
-      const startsWithNumber = /^\d+/.test(tokenAfter);
-      if (!startsWithNumber) {
-        const qty = parseFloat(oldMatch[1].replace(',', '.'));
-        let rawProdName = oldMatch[2].trim();
-        const amtStr = oldMatch[3] ? oldMatch[3].replace(/\./g, '').replace(/,/g, '') : null;
-        let amt = amtStr ? parseFloat(amtStr) : 0;
-        if (!amt) {
-          const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-          if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-        }
-        if (!amt && parts.length === 1) amt = defaultAmount;
-        const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-        results.push({
-          type: 'RETURN',
-          name: formatReturnItemName(rawProdName, isPartImport),
-          quantity: !isNaN(qty) ? qty : null,
-          price: price,
-          amount: amt,
-        });
-        continue;
-      }
-    }
-
-    let amtFromParen = null;
-    const parenAmtMatch = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\)/i);
-    if (parenAmtMatch) {
-      amtFromParen = parseFloat(parenAmtMatch[1].replace(/\./g, '').replace(/,/g, ''));
-      part = part.slice(0, part.lastIndexOf(parenAmtMatch[0])).trim();
-    }
-
-    const quickMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?\s*[kK]?)\s+([\d]+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (quickMatch) {
-      let rawProdName = quickMatch[1].trim();
-      const extraNote = quickMatch[4] ? ` ${quickMatch[4].trim()}` : '';
-      if (extraNote) rawProdName += extraNote;
-
-      const num1Str = quickMatch[2].trim().toLowerCase().replace('k', '');
-      const num2Str = quickMatch[3].trim().replace(',', '.');
-
-      let num1 = parseFloat(num1Str.replace(',', '.'));
-      let num2 = parseFloat(num2Str);
-
-      let price = null;
-      let qty = null;
-
-      if (num1 >= 50 && num2 < 50) {
-        price = num1 < 1000 ? num1 * 1000 : num1;
-        qty = num2;
-      } else if (num2 >= 50 && num1 < 50) {
-        price = num2 < 1000 ? num2 * 1000 : num2;
-        qty = num1;
-      } else {
-        if (num1 >= 50) {
-          price = num1 < 1000 ? num1 * 1000 : num1;
-          qty = num2;
-        } else {
-          qty = num1;
-          price = num2 < 1000 ? num2 * 1000 : num2;
-        }
-      }
-
-      let amt = amtFromParen;
-      if (!amt && qty && price) {
-        amt = Math.round(qty * price);
-      }
-      if (!amt && parts.length === 1 && defaultAmount) {
-        amt = defaultAmount;
-      }
-
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: qty,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    const nameQtyMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (nameQtyMatch) {
-      let rawProdName = nameQtyMatch[1].trim();
-      if (nameQtyMatch[3]) rawProdName += ` ${nameQtyMatch[3].trim()}`;
-      const qty = parseFloat(nameQtyMatch[2].replace(',', '.'));
-      let amt = amtFromParen;
-      if (!amt) {
-        const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-        if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-      }
-      if (!amt && parts.length === 1) amt = defaultAmount;
-      const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: !isNaN(qty) ? qty : null,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    results.push({
-      type: 'RETURN',
-      name: formatReturnItemName(part, isPartImport),
-      quantity: null,
-      price: null,
-      amount: parts.length === 1 ? defaultAmount : 0,
-    });
-  }
-
-  return results.length > 0 ? results : [{
-    type: 'RETURN',
-    name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-    quantity: null,
-    price: null,
-    amount: defaultAmount,
-  }];
 };
 
 // Helper bẻ dòng text dài trong ô bảng
@@ -2024,7 +1838,8 @@ export const generateUnsignedSignatureImage = ({
   ctx.font = 'bold 23px Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`✍️ BÁO CÁO NHÀ HÀNG CHƯA CÓ KÝ NHẬN`, width / 2, headerH / 2 - 11);
+  // Không đặt emoji đầu chuỗi khi textAlign='center' để tránh bug lệch phải trên iOS Safari Canvas2D
+  ctx.fillText('BÁO CÁO NHÀ HÀNG CHƯA CÓ KÝ NHẬN', width / 2, headerH / 2 - 11);
 
   ctx.fillStyle = '#FFE4E6';
   ctx.font = 'bold 13px Arial, sans-serif';
@@ -2071,7 +1886,7 @@ export const generateUnsignedSignatureImage = ({
     ctx.textAlign = 'center';
     ctx.fillStyle = '#15803D';
     ctx.font = 'bold 18px Arial, sans-serif';
-    ctx.fillText('🎉 Không có đơn công nợ nào thiếu chữ ký nhận!', width / 2, curY + emptyBoxH / 2 - 10);
+    ctx.fillText('Không có đơn công nợ nào thiếu chữ ký nhận!', width / 2, curY + emptyBoxH / 2 - 10);
     ctx.fillStyle = '#166534';
     ctx.font = '13.5px Arial, sans-serif';
     ctx.fillText('Tất cả cơ sở thuộc nhóm yêu cầu ký nhận đã được xác nhận đầy đủ.', width / 2, curY + emptyBoxH / 2 + 16);
@@ -2143,11 +1958,24 @@ export const generateUnsignedSignatureImage = ({
       ctx.font = 'bold 14.5px Arial, sans-serif';
       ctx.fillText(`${new Intl.NumberFormat('vi-VN').format(Math.round(Number(item.totalAmount || 0)))} đ`, colAmount, midY);
 
-      // Trạng thái
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#B45309';
-      ctx.font = 'bold 12.5px Arial, sans-serif';
-      ctx.fillText(isTodayItem ? '⚠️ Chưa ký (Hôm nay)' : '⚠️ Chưa ký nhận', colStatus, midY);
+      // Trạng thái (vẽ badge nền vàng cam không dùng emoji để tránh bug lệch phải trên iOS Safari)
+      const statusText = isTodayItem ? 'Chưa ký (Hôm nay)' : 'Chưa ký nhận';
+      ctx.font = 'bold 12px Arial, sans-serif';
+      const badgePadX = 10;
+      const badgeW = Math.ceil(ctx.measureText(statusText).width) + badgePadX * 2;
+      const badgeH = 24;
+      const badgeX = colStatus - badgeW;
+      const badgeY = midY - badgeH / 2;
+
+      ctx.fillStyle = isTodayItem ? '#FFEDD5' : '#FEF3C7';
+      ctx.strokeStyle = isTodayItem ? '#FDBA74' : '#FDE68A';
+      ctx.lineWidth = 1;
+      ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+      ctx.strokeRect(badgeX, badgeY, badgeW, badgeH);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isTodayItem ? '#C2410C' : '#B45309';
+      ctx.fillText(statusText, badgeX + badgeW / 2, midY);
 
       curY += rowH;
     });

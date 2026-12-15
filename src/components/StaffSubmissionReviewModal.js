@@ -1143,11 +1143,9 @@ const COMMON_HONORIFICS = new Set([
  * Đảm bảo phân biệt chính xác từng khách hàng, phạt nặng từ thừa đặc trưng
  * Ngăn chặn 100% hiện tượng lấy nhầm khách khác chỉ vì có chung 1 từ (như "Tuyết" vs "Quang Tuyết")
  */
-const calculateCustomerMatchScore = (detectedName, customerName) => {
-  if (!detectedName || !customerName) return 0;
-
-  const dNorm = normalizeCleanCustomerName(detectedName);
-  const cNorm = normalizeCleanCustomerName(customerName);
+// Helper tính điểm tương đồng giữa 2 chuỗi đã chuẩn hóa (không dấu)
+const scoreNormalizedCustomerPair = (dNorm, cNorm) => {
+  if (!dNorm || !cNorm) return 0;
 
   if (dNorm === cNorm || dNorm.replace(/\s+/g, '') === cNorm.replace(/\s+/g, '')) {
     return 1000; // Trùng khớp 100% Exact Match
@@ -1204,6 +1202,27 @@ const calculateCustomerMatchScore = (detectedName, customerName) => {
   return Math.max(0, Math.round(score));
 };
 
+const calculateCustomerMatchScore = (detectedName, customerName) => {
+  if (!detectedName || !customerName) return 0;
+
+  const dNorm = normalizeCleanCustomerName(detectedName);
+  const cNormFull = normalizeCleanCustomerName(customerName);
+  const fullScore = scoreNormalizedCustomerPair(dNorm, cNormFull);
+
+  // Hỗ trợ khớp tên chính ngoài ngoặc đơn (VD: "Bếp trung kính (zalo loantt)") khi tên chính có >= 2 từ đặc trưng
+  const strippedParens = String(customerName).replace(/\([^)]*\)/g, ' ').trim();
+  const cNormMain = normalizeCleanCustomerName(strippedParens);
+  let mainScore = 0;
+  if (cNormMain && cNormMain !== cNormFull) {
+    const mainDistinctive = cNormMain.split(' ').filter((w) => w && !COMMON_HONORIFICS.has(w));
+    if (mainDistinctive.length >= 2) {
+      mainScore = scoreNormalizedCustomerPair(dNorm, cNormMain);
+    }
+  }
+
+  return Math.max(fullScore, mainScore);
+};
+
 
 const resolveCustomerForSub = (sub, custList) => {
   if (!sub) return null;
@@ -1244,7 +1263,7 @@ const resolveCustomerForSub = (sub, custList) => {
     }
 
     const exactMatch = custList.find((c) => {
-      if (c.isActive === false || (typeof c.name === 'string' && c.name.startsWith('[Đã gộp]'))) return false;
+      if (c.isActive === false || c.isBadDebt === true || (typeof c.name === 'string' && c.name.startsWith('[Đã gộp]'))) return false;
       const cClean = normalizeCleanCustomerName(c.name);
       const cNoSpace = cClean.replace(/\s+/g, '');
       return cClean === cleanDet || cNoSpace === cleanDetNoSpace;
@@ -1278,6 +1297,16 @@ const resolveCustomerForSub = (sub, custList) => {
   let matchedCust = sub.matchedCustomer || null;
   if (!matchedCust && sub.matchedCustomerId) {
     matchedCust = custList.find((c) => c.id === sub.matchedCustomerId) || null;
+  }
+
+  // Tuyệt đối không dùng khách nợ xấu (isBadDebt=true) cho đơn CHƯA DUYỆT — ép khớp lại sang khách đang hoạt động!
+  if (sub.status !== 'APPROVED' && matchedCust) {
+    const isMatchedBadDebt =
+      matchedCust.isBadDebt === true ||
+      (Array.isArray(custList) && custList.length > 0 && !custList.some((c) => c.id === matchedCust.id));
+    if (isMatchedBadDebt) {
+      matchedCust = null;
+    }
   }
 
   // KIỂM TRA MÂU THUẪN DANH TÍNH: Nếu tên AI bóc tách rõ ràng nhưng matchedCust trong DB lại là khách khác

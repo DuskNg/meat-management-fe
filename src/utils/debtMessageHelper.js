@@ -1,4 +1,5 @@
 // meat-management-fe/src/utils/debtMessageHelper.js
+import { noteIndicatesReturn } from './debtAllocationHelper';
 
 /**
  * Kiểm tra xem khách hàng có phải là "Chị Tuyết (Toàn Nga Thái Dũng)" hay không
@@ -102,22 +103,14 @@ const formatQty = (num) => {
 
 /**
  * Kiểm tra xem một bản ghi payment có phải là trả lại hàng / nhập hàng hay không
+ * (chỉ xử lý hình dạng dữ liệu; phần nhận diện ghi chú dùng chung: noteIndicatesReturn ở debtAllocationHelper)
  */
 const isReturnPaymentRecord = (item) => {
   if (!item) return false;
   if (item.type === 'debt') return false;
-  const note = (item.note || item.rawObj?.note || '').toLowerCase();
-  const details = (item.details || item.rawObj?.details || '').toLowerCase();
-  const hasReturnTag = (str) =>
-    str.includes('[trả]') ||
-    str.includes('[nhập]') ||
-    str.includes('[trả lại hàng]') ||
-    str.includes('[trả hàng nhanh]') ||
-    str.includes('[trả hàng]') ||
-    str.includes('[nhập hàng]') ||
-    str.includes('trả hàng') ||
-    str.includes('trả lại');
-  return hasReturnTag(note) || hasReturnTag(details);
+  const note = item.note || item.rawObj?.note || '';
+  const details = item.details || item.rawObj?.details || '';
+  return noteIndicatesReturn(note) || noteIndicatesReturn(details);
 };
 
 /**

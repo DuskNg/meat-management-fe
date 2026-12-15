@@ -24,7 +24,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 import DailyDebtTile from './DailyDebtTile';
 import MoneyInput from './MoneyInput';
 import DatePickerInput from './DatePickerInput';
-import { allocateDebtFIFO } from '../utils/debtAllocationHelper';
+import { allocateDebtFIFO, isReturnPayment, parseReturnItems } from '../utils/debtAllocationHelper';
 
 // ─── Các hàm tiện ích tính toán ngày hiển thị nhanh ───
 const formatDateToDisplay = (dateObj) => {
@@ -70,129 +70,6 @@ const getStartOfMonthDisplay = () => {
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yy = d.getFullYear();
   return `01/${mm}/${yy}`;
-};
-
-// Helper nhận diện thanh toán trả lại hàng
-const isReturnPayment = (p) => {
-  if (!p || !p.note) return false;
-  const trimNote = p.note.trim();
-  return (
-    (trimNote.includes('[Trả lại hàng]') || trimNote.includes('[NHẬP]') || trimNote.includes('[TRẢ]')) ||
-    trimNote.includes('[Trả hàng nhanh]') ||
-    trimNote.includes('[Trả hàng]') ||
-    trimNote.includes('Trả hàng') ||
-    trimNote.includes('Trả lại')
-  );
-};
-
-// Helper phân tích danh sách các món thịt trả lại từ ghi chú
-const parseReturnItems = (note, defaultAmount) => {
-  if (!note) return [{ type: 'RETURN', name: 'TRẢ HÀNG', quantity: null, price: null, amount: defaultAmount }];
-
-  const isNoteLevelImport = /\[nhập\]|\b(nhập hàng|nhập thịt|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit)\b/i.test(note || '');
-
-  let text = note
-    .replace(/[-–—:\s]*\[[^\]]*(?:dọn dẹp|cloudinary|không xem được|ảnh\/video|đã xóa)[^\]]*\]/gi, '')
-    .replace(/\[Trả lại hàng\]|\[Trả hàng nhanh\]|\[Trả hàng\]|\[Nhập hàng\]|\[NHẬP\]|\[TRẢ\]/gi, '')
-    .trim();
-  text = text.replace(/^(?:Trả hàng nhanh|Trả lại hàng|Trả hàng|Nhập hàng)\s*[:-]?\s*/gi, '').trim();
-  if (!text) {
-    return [{
-      type: 'RETURN',
-      name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-      quantity: null,
-      price: null,
-      amount: defaultAmount,
-    }];
-  }
-
-  const formatReturnItemName = (rawName, isPartImport) => {
-    let clean = (rawName || '').trim();
-    clean = clean.replace(/\(\s*[\d.,]+\s*[đ₫kKVND]?\s*\)/gi, ' ').trim();
-    clean = clean.replace(/\s*[xX×*]\s*[\d.,]+\s*(?:k|đ|₫|vnd)?\b/gi, ' ').trim();
-    clean = clean.replace(/^(TRẢ HÀNG NHANH|TRẢ LẠI HÀNG|TRẢ HÀNG|TRẢ LẠI|TRẢ|NHẬP HÀNG|NHẬP THỊT|NHẬP)\s*[:-]?\s*/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*(?:NHẬP HÀNG|NHẬP THỊT|NHẬP TÁI(?:\s*\d+)?|NHẬP GẦU(?:\s*\d+)?|NHẬP\s+[a-zA-ZÀ-ỹ]+(?:\s*\d+)?)\s*$/gi, ' ').trim();
-    clean = clean.replace(/[-–—:]*\s*\d+(?:[.,]\d+)?\s*(?:kg|kilo)?\s+[a-zA-ZÀ-ỹ\s()]+\s*$/gi, ' ').trim();
-    clean = clean.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '').trim().toUpperCase();
-
-    if (isPartImport || isNoteLevelImport) {
-      return clean ? `NHẬP: ${clean}` : 'NHẬP HÀNG';
-    }
-    return clean ? `TRẢ: ${clean}` : 'TRẢ HÀNG';
-  };
-
-  const parts = text.split(/,\s*(?=[a-zA-Z\d\u00C0-\u1EF9])/);
-  const results = [];
-
-  for (let part of parts) {
-    part = part.trim();
-    if (!part) continue;
-
-    const isPartImport = /\b(nhập hàng|nhập thịt|nhập tái|nhập gầu|nhập kho|nhập lô|mua thịt|mua hàng|nhap hang|nhap thit|nhap)\b/i.test(part) || isNoteLevelImport;
-
-    const oldFormatRegex = /^(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)?\s+(.+?)(?:\s*\(\s*([\d.,]+)[\s\u00a0]*[đ₫VND]?\s*\))?(?:\s*[-–—:]\s*(.*))?$/i;
-    const oldMatch = part.match(oldFormatRegex);
-    if (oldMatch) {
-      const tokenAfter = oldMatch[2].trim();
-      const startsWithNumber = /^\d+/.test(tokenAfter);
-      if (!startsWithNumber) {
-        const qty = parseFloat(oldMatch[1].replace(',', '.'));
-        let rawProdName = oldMatch[2].trim();
-        const amtStr = oldMatch[3] ? oldMatch[3].replace(/\./g, '').replace(/,/g, '') : null;
-        let amt = amtStr ? parseFloat(amtStr) : 0;
-        if (!amt) {
-          const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-          if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-        }
-        if (!amt && parts.length === 1) amt = defaultAmount;
-        const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-        results.push({
-          type: 'RETURN',
-          name: formatReturnItemName(rawProdName, isPartImport),
-          quantity: !isNaN(qty) ? qty : null,
-          price: price,
-          amount: amt,
-        });
-        continue;
-      }
-    }
-
-    const nameQtyMatch = part.match(/^([a-zA-ZÀ-ỹ\s()+-]+?)\s+(\d+(?:[.,]\d+)?)\s*(?:kg|kilo)\s*(\([a-zA-Z0-9\s]+\))?$/i);
-    if (nameQtyMatch) {
-      let rawProdName = nameQtyMatch[1].trim();
-      if (nameQtyMatch[3]) rawProdName += ` ${nameQtyMatch[3].trim()}`;
-      const qty = parseFloat(nameQtyMatch[2].replace(',', '.'));
-      let amt = 0;
-      const innerParen = part.match(/\(\s*([\d.,]+)[\s\u00a0]*[đ₫kKVND]?\s*\)/i);
-      if (innerParen) amt = parseFloat(innerParen[1].replace(/\./g, '').replace(/,/g, ''));
-      if (!amt && parts.length === 1) amt = defaultAmount;
-      const price = (qty && qty > 0 && amt > 0) ? Math.round(amt / qty) : null;
-      results.push({
-        type: 'RETURN',
-        name: formatReturnItemName(rawProdName, isPartImport),
-        quantity: !isNaN(qty) ? qty : null,
-        price: price,
-        amount: amt || 0,
-      });
-      continue;
-    }
-
-    results.push({
-      type: 'RETURN',
-      name: formatReturnItemName(part, isPartImport),
-      quantity: null,
-      price: null,
-      amount: parts.length === 1 ? defaultAmount : 0,
-    });
-  }
-
-  return results.length > 0 ? results : [{
-    type: 'RETURN',
-    name: isNoteLevelImport ? 'NHẬP HÀNG' : 'TRẢ HÀNG',
-    quantity: null,
-    price: null,
-    amount: defaultAmount,
-  }];
 };
 
 // Helper tính toán tổng hợp sản lượng thịt theo từng loại trong tháng

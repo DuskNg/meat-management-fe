@@ -1245,119 +1245,110 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
                         </TouchableOpacity>
                       </View>
 
-                      {/* Tiêu đề các cột */}
-                      <View style={styles.tableHeaderRow}>
-                        <Text style={[styles.tableHeadCell, { flex: 3.2 }]}>Tên món thịt</Text>
-                        <Text style={[styles.tableHeadCell, { flex: 1.2, textAlign: 'center' }]}>Số kg</Text>
-                        <Text style={[styles.tableHeadCell, { flex: 1.5, textAlign: 'right' }]}>Đơn giá (đ)</Text>
-                        <Text style={[styles.tableHeadCell, { flex: 1.8, textAlign: 'right' }]}>Thành tiền (đ)</Text>
-                        <View style={{ width: 28 }} />
-                      </View>
+                      {/* Tiêu đề các cột (chỉ hiển thị dạng bảng ngang 4 cột trên PC/Tablet) */}
+                      {!isMobile && (
+                        <View style={styles.tableHeaderRow}>
+                          <Text style={[styles.tableHeadCell, { flex: 3.2 }]}>Tên món thịt</Text>
+                          <Text style={[styles.tableHeadCell, { flex: 1.2, textAlign: 'center' }]}>Số kg</Text>
+                          <Text style={[styles.tableHeadCell, { flex: 1.5, textAlign: 'right' }]}>Đơn giá (đ)</Text>
+                          <Text style={[styles.tableHeadCell, { flex: 1.8, textAlign: 'right' }]}>Thành tiền (đ)</Text>
+                          <View style={{ width: 28 }} />
+                        </View>
+                      )}
 
                       {/* Danh sách từng dòng món thịt */}
-                      {(currentCard.items || []).map((item, itemIdx) => (
-                        <View
-                          key={item.id || itemIdx}
-                          style={[
-                            styles.tableDataRow,
-                            { zIndex: activeMeatItemIdx === itemIdx ? 9999999 : (100 - itemIdx) },
-                          ]}
-                        >
-                          {/* Chọn món thịt */}
-                          <View style={{ flex: 3.2, zIndex: activeMeatItemIdx === itemIdx ? 9999999 : 1 }}>
-                            <CustomSelect
-                              key={`meat-select-${currentSub.id}-${item.id || itemIdx}`}
-                              value={item.selectedProduct}
-                              placeholder="Tên thịt..."
-                              options={
-                                currentCard.targetType === 'supplier'
-                                  ? ((currentCard.supplier?.id && supProductsMap[currentCard.supplier.id]) || products)
-                                  : ((currentCard.customer?.id && custProductsMap[currentCard.customer.id]) || products)
-                              }
-                              disabled={currentCard.isLoadingPrice}
-                              zIndex={100000000}
-                              onOpenChange={(isOpen) => {
-                                setActiveMeatItemIdx(isOpen ? itemIdx : null);
-                                if (isOpen) {
-                                  if (currentCard.targetType === 'supplier' && currentCard.supplier?.id && !supProductsMap[currentCard.supplier.id]) {
-                                    fetchProductsForSupplier && fetchProductsForSupplier(currentCard.supplier.id);
-                                  } else if (currentCard.targetType !== 'supplier' && currentCard.customer?.id && !custProductsMap[currentCard.customer.id]) {
-                                    fetchProductsForCustomer && fetchProductsForCustomer(currentCard.customer.id);
-                                  }
+                      {(currentCard.items || []).map((item, itemIdx) => {
+                        const meatSelectNode = (
+                          <CustomSelect
+                            key={`meat-select-${currentSub.id}-${item.id || itemIdx}`}
+                            value={item.selectedProduct}
+                            placeholder="Tên thịt..."
+                            options={
+                              currentCard.targetType === 'supplier'
+                                ? ((currentCard.supplier?.id && supProductsMap[currentCard.supplier.id]) || products)
+                                : ((currentCard.customer?.id && custProductsMap[currentCard.customer.id]) || products)
+                            }
+                            disabled={currentCard.isLoadingPrice}
+                            zIndex={100000000}
+                            onOpenChange={(isOpen) => {
+                              setActiveMeatItemIdx(isOpen ? itemIdx : null);
+                              if (isOpen) {
+                                if (currentCard.targetType === 'supplier' && currentCard.supplier?.id && !supProductsMap[currentCard.supplier.id]) {
+                                  fetchProductsForSupplier && fetchProductsForSupplier(currentCard.supplier.id);
+                                } else if (currentCard.targetType !== 'supplier' && currentCard.customer?.id && !custProductsMap[currentCard.customer.id]) {
+                                  fetchProductsForCustomer && fetchProductsForCustomer(currentCard.customer.id);
                                 }
-                              }}
-                              onSelect={(p) => selectProductForCardItem(currentSub.id, itemIdx, p)}
-                              onInputChange={(txt) => updateCardItem(currentSub.id, itemIdx, 'rawName', txt)}
-                              renderSelected={(p) => p?.name || item.rawName || ''}
-                              renderOption={(p) => {
-                                const isCustom = Boolean(p.hasCustomPrice || (p.customPrice !== undefined && p.customPrice !== null));
-                                const effectivePrice = isCustom ? p.customPrice : (p.baseDefaultPrice ?? p.defaultPrice);
-                                return (
-                                  <View style={styles.productOptionRow}>
-                                    <Text style={styles.productOptionName}>{p.name}</Text>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                      {isCustom && (
-                                        <View style={styles.customPriceBadge}>
-                                          <Text style={styles.customPriceBadgeText}>Giá riêng</Text>
-                                        </View>
-                                      )}
-                                      <Text style={[styles.productOptionPrice, isCustom && styles.productOptionCustomPrice]}>
-                                        {formatCurrency(effectivePrice)}/{p.unit}
-                                      </Text>
-                                    </View>
+                              }
+                            }}
+                            onSelect={(p) => selectProductForCardItem(currentSub.id, itemIdx, p)}
+                            onInputChange={(txt) => updateCardItem(currentSub.id, itemIdx, 'rawName', txt)}
+                            renderSelected={(p) => p?.name || item.rawName || ''}
+                            renderOption={(p) => {
+                              const isCustom = Boolean(p.hasCustomPrice || (p.customPrice !== undefined && p.customPrice !== null));
+                              const effectivePrice = isCustom ? p.customPrice : (p.baseDefaultPrice ?? p.defaultPrice);
+                              return (
+                                <View style={styles.productOptionRow}>
+                                  <Text style={styles.productOptionName}>{p.name}</Text>
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                    {isCustom && (
+                                      <View style={styles.customPriceBadge}>
+                                        <Text style={styles.customPriceBadgeText}>Giá riêng</Text>
+                                      </View>
+                                    )}
+                                    <Text style={[styles.productOptionPrice, isCustom && styles.productOptionCustomPrice]}>
+                                      {formatCurrency(effectivePrice)}/{p.unit}
+                                    </Text>
                                   </View>
-                                );
-                              }}
-                            />
-                          </View>
+                                </View>
+                              );
+                            }}
+                          />
+                        );
 
-                          {/* Số kg */}
-                          <View style={{ flex: 1.2 }}>
-                            <TextInput
-                              style={[styles.compactInputCell, currentCard.isLoadingPrice && { backgroundColor: '#F1F5F9', opacity: 0.7 }]}
-                              value={item.quantity}
-                              onChangeText={(val) => updateCardItem(currentSub.id, itemIdx, 'quantity', val.replace(',', '.'))}
-                              editable={!currentCard.isLoadingPrice}
-                              placeholder="Số kg"
-                              placeholderTextColor="#94A3B8"
-                              keyboardType="decimal-pad"
-                              inputMode="decimal"
-                            />
-                          </View>
+                        const qtyInputNode = (
+                          <TextInput
+                            style={[styles.compactInputCell, currentCard.isLoadingPrice && { backgroundColor: '#F1F5F9', opacity: 0.7 }]}
+                            value={item.quantity}
+                            onChangeText={(val) => updateCardItem(currentSub.id, itemIdx, 'quantity', val.replace(',', '.'))}
+                            editable={!currentCard.isLoadingPrice}
+                            placeholder={isMobile ? '0' : 'Số kg'}
+                            placeholderTextColor="#94A3B8"
+                            keyboardType="decimal-pad"
+                            inputMode="decimal"
+                          />
+                        );
 
-                          {/* Đơn giá */}
-                          <View style={{ flex: 1.5 }}>
-                            <MoneyInput
-                              style={styles.tableMoneyContainer}
-                              inputStyle={styles.tableMoneyInput}
-                              value={item.price}
-                              disabled={currentCard.isLoadingPrice}
-                              onChangeValue={(val) => {
-                                const priceNum = val > 0 ? val : 0;
-                                updateCardItem(currentSub.id, itemIdx, 'price', priceNum > 0 ? String(priceNum) : '');
-                              }}
-                              placeholder="Đơn giá"
-                              textAlign="right"
-                            />
-                          </View>
+                        const priceInputNode = (
+                          <MoneyInput
+                            style={styles.tableMoneyContainer}
+                            inputStyle={styles.tableMoneyInput}
+                            value={item.price}
+                            disabled={currentCard.isLoadingPrice}
+                            onChangeValue={(val) => {
+                              const priceNum = val > 0 ? val : 0;
+                              updateCardItem(currentSub.id, itemIdx, 'price', priceNum > 0 ? String(priceNum) : '');
+                            }}
+                            placeholder="Đơn giá"
+                            textAlign="right"
+                          />
+                        );
 
-                          {/* Thành tiền */}
-                          <View style={{ flex: 1.8 }}>
-                            <MoneyInput
-                              style={styles.tableMoneyContainer}
-                              inputStyle={styles.tableMoneyInputAmount}
-                              value={item.amount}
-                              disabled={currentCard.isLoadingPrice}
-                              onChangeValue={(val) => {
-                                const amtNum = val > 0 ? val : 0;
-                                updateCardItem(currentSub.id, itemIdx, 'amount', amtNum > 0 ? String(amtNum) : '');
-                              }}
-                              placeholder="Thành tiền"
-                              textAlign="right"
-                            />
-                          </View>
+                        const amountInputNode = (
+                          <MoneyInput
+                            style={styles.tableMoneyContainer}
+                            inputStyle={styles.tableMoneyInputAmount}
+                            value={item.amount}
+                            disabled={currentCard.isLoadingPrice}
+                            onChangeValue={(val) => {
+                              const amtNum = val > 0 ? val : 0;
+                              updateCardItem(currentSub.id, itemIdx, 'amount', amtNum > 0 ? String(amtNum) : '');
+                            }}
+                            placeholder="Thành tiền"
+                            textAlign="right"
+                          />
+                        );
 
-                          {/* Nút xóa dòng */}
+                        const deleteBtnNode = (
                           <TouchableOpacity
                             style={[styles.btnRowDelete, currentCard.isLoadingPrice && { opacity: 0.4 }]}
                             onPress={() => removeCardItem(currentSub.id, itemIdx)}
@@ -1366,8 +1357,73 @@ const StaffSubmissionDetailModal = forwardRef((props, ref) => {
                           >
                             <Text style={{ color: '#EF4444', fontWeight: 'bold', fontSize: 16 }}>✕</Text>
                           </TouchableOpacity>
-                        </View>
-                      ))}
+                        );
+
+                        // Bố cục Mobile-First 2 tầng gọn gàng để không bao giờ bị cắt chữ Số kg / Đơn giá / Thành tiền
+                        if (isMobile) {
+                          return (
+                            <View
+                              key={item.id || itemIdx}
+                              style={[
+                                styles.mobileItemRow,
+                                { zIndex: activeMeatItemIdx === itemIdx ? 9999999 : (100 - itemIdx) },
+                              ]}
+                            >
+                              {/* Dòng 1: Chọn món thịt rộng hết chiều ngang + nút xóa */}
+                              <View style={[styles.mobileItemTopLine, { zIndex: activeMeatItemIdx === itemIdx ? 9999999 : 2 }]}>
+                                <View style={{ flex: 1, zIndex: activeMeatItemIdx === itemIdx ? 9999999 : 2 }}>
+                                  {meatSelectNode}
+                                </View>
+                                {deleteBtnNode}
+                              </View>
+
+                              {/* Dòng 2: 3 ô Số kg | Đơn giá | Thành tiền chia tỷ lệ thoáng mắt */}
+                              <View style={styles.mobileItemNumbersLine}>
+                                <View style={{ flex: 0.85 }}>
+                                  <Text style={[styles.mobileFieldLabel, { textAlign: 'center' }]}>Số kg</Text>
+                                  {qtyInputNode}
+                                </View>
+                                <View style={{ flex: 1.15 }}>
+                                  <Text style={[styles.mobileFieldLabel, { textAlign: 'right' }]}>Đơn giá (đ)</Text>
+                                  {priceInputNode}
+                                </View>
+                                <View style={{ flex: 1.3 }}>
+                                  <Text style={[styles.mobileFieldLabel, { textAlign: 'right' }]}>Thành tiền (đ)</Text>
+                                  {amountInputNode}
+                                </View>
+                              </View>
+                            </View>
+                          );
+                        }
+
+                        // Bố cục bảng ngang 4 cột trên PC / Tablet
+                        return (
+                          <View
+                            key={item.id || itemIdx}
+                            style={[
+                              styles.tableDataRow,
+                              { zIndex: activeMeatItemIdx === itemIdx ? 9999999 : (100 - itemIdx) },
+                            ]}
+                          >
+                            {/* Chọn món thịt */}
+                            <View style={{ flex: 3.2, zIndex: activeMeatItemIdx === itemIdx ? 9999999 : 1 }}>
+                              {meatSelectNode}
+                            </View>
+
+                            {/* Số kg */}
+                            <View style={{ flex: 1.2 }}>{qtyInputNode}</View>
+
+                            {/* Đơn giá */}
+                            <View style={{ flex: 1.5 }}>{priceInputNode}</View>
+
+                            {/* Thành tiền */}
+                            <View style={{ flex: 1.8 }}>{amountInputNode}</View>
+
+                            {/* Nút xóa dòng */}
+                            {deleteBtnNode}
+                          </View>
+                        );
+                      })}
 
                       {/* Lưu ý nếu khách hàng lấy loại thịt chưa có giá riêng (đang dùng giá chung) */}
                       {missingCustomPriceNames.length > 0 && (
@@ -1994,6 +2050,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginBottom: 6,
+  },
+  // Bố cục 2 dòng gọn gàng trên màn hình điện thoại để không cắt chữ đơn giá / thành tiền
+  mobileItemRow: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    marginBottom: 7,
+  },
+  mobileItemTopLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  mobileItemNumbersLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  mobileFieldLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
+    marginBottom: 2,
   },
   compactInputCell: {
     backgroundColor: '#FFFFFF',

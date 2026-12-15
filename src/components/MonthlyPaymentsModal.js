@@ -14,6 +14,7 @@ import SmoothModal from './SmoothModal';
 import { api } from '../api/client';
 import { showGlobalToast } from '../store/toastStore';
 import { matchSearch } from '../utils/searchHelper';
+import { isReturnPayment } from '../utils/debtAllocationHelper';
 
 // Helper định dạng tiền tệ VNĐ
 const formatCurrency = (amount) =>
@@ -45,21 +46,6 @@ const formatTimeHM = (isoStr) => {
   const hh = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   return `${hh}:${min}`;
-};
-
-// Helper kiểm tra xem một bản ghi payment có phải là đơn trả hàng hay không
-const isReturnGoodsPayment = (payment) => {
-  if (!payment) return false;
-  const note = (payment.note || '').trim().toLowerCase();
-  if (!note) return false;
-  return (
-    (note.includes('[trả lại hàng]') || note.includes('[nhập]') || note.includes('[trả]')) ||
-    note.includes('[trả hàng nhanh]') ||
-    note.includes('trả lại hàng') ||
-    note.includes('trả hàng') ||
-    note.includes('trả lại') ||
-    note.includes('nhập hàng')
-  );
 };
 
 // Helper trích xuất ngày thanh toán nợ cụ thể từ ghi chú (ví dụ: "Thanh toán nợ ngày 21/09/2026" -> "(21/9)")
@@ -200,7 +186,7 @@ const MonthlyPaymentsModal = forwardRef(({ onSelectCustomer }, ref) => {
 
     return rawPayments.filter((p) => {
       // 0. LOẠI BỎ HOÀN TOÀN CÁC ĐƠN TRẢ HÀNG (TRẢ LẠI THỊT KHÔNG PHẢI TIỀN ĐẾN THẬT)
-      if (isReturnGoodsPayment(p)) {
+      if (isReturnPayment(p)) {
         return false;
       }
 

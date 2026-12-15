@@ -85,6 +85,7 @@ import { matchItemSearch } from '../src/utils/searchHelper';
 import useGlobalDuplicateDebtAudit from '../src/hooks/useGlobalDuplicateDebtAudit';
 import GlobalDuplicateDebtBanner from '../src/components/GlobalDuplicateDebtBanner';
 import DuplicateDebtResolveModal from '../src/components/DuplicateDebtResolveModal';
+import { isReturnPayment } from '../src/utils/debtAllocationHelper';
 
 // Giữ nguyên markup/action hiện có nhưng bổ sung feedback scale cho toàn bộ nút của dashboard.
 const TouchableOpacity = AnimatedPressable;
@@ -506,22 +507,11 @@ export default function DashboardScreen() {
     employeeDailyDebtModalRef.current?.refresh();
   };
 
-  // Kiểm tra xem khoản thanh toán có phải là đơn trả lại hàng hay không
-  const isReturnPaymentRecord = (item) => {
-    const note = (item?.note || '').trim();
-    return (
-      (note.includes('[Trả lại hàng]') || note.includes('[NHẬP]') || note.includes('[TRẢ]')) ||
-      note.includes('[Trả hàng nhanh]') ||
-      note.includes('Trả hàng') ||
-      note.includes('Trả lại')
-    );
-  };
-
   // Điều hướng sửa lượt thu tiền hoặc sửa đơn trả lại hàng chi tiết
   const handleEditPayment = (payment) => {
     if (!payment) return;
     setSelectedCustomerId(payment.customerId);
-    if (isReturnPaymentRecord(payment)) {
+    if (isReturnPayment(payment)) {
       editReturnGoodsModalRef.current?.open(payment);
     } else {
       editPaymentModalRef.current?.open(payment);
@@ -752,13 +742,7 @@ export default function DashboardScreen() {
     const items = [];
     let totalAmount = 0;
     rawList.forEach((p) => {
-      const note = (p.note || '').toLowerCase();
-      if (
-        (note.includes('[trả lại hàng]') || note.includes('[nhập]') || note.includes('[trả]')) ||
-        note.includes('[trả hàng]') ||
-        note.includes('trả lại hàng') ||
-        note.includes('trả hàng')
-      ) {
+      if (isReturnPayment(p)) {
         return;
       }
       const pd = new Date(p.paidAt || p.createdAt);
