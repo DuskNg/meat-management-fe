@@ -832,7 +832,8 @@ const TransactionDetailModal = forwardRef(({
                         style={styles.editCardBtn}
                         onPress={() => {
                           setVisible(false);
-                          if (onEditPayment) onEditPayment(p);
+                          // Gửi bản gốc (đủ customerId + tổng tiền thật), không gửi phần đã phân bổ theo ngày
+                          if (onEditPayment) onEditPayment(p.rawPayment || p);
                         }}
                       >
                         <Text style={styles.editCardText}>✏️ Sửa</Text>
@@ -949,7 +950,8 @@ const TransactionDetailModal = forwardRef(({
                         style={styles.editCardBtn}
                         onPress={() => {
                           setVisible(false);
-                          if (onEditPayment) onEditPayment(p);
+                          // Gửi bản gốc (đủ customerId + tổng tiền thật), không gửi phần đã phân bổ theo ngày
+                          if (onEditPayment) onEditPayment(p.rawPayment || p);
                         }}
                       >
                         <Text style={styles.editCardText}>✏️ Sửa</Text>

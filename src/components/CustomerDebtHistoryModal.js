@@ -616,6 +616,9 @@ const CustomerDebtHistoryModal = forwardRef(({
               if (!g.payments.some((existingPay) => existingPay.id === p.id)) {
                 g.payments.push({
                   id: p.id,
+                  customerId: p.customerId,
+                  // Bản gốc đầy đủ (customerId, tổng tiền thật) để màn hình Sửa dùng — `amount` dưới đây chỉ là phần phân bổ cho ngày này
+                  rawPayment: p,
                   type: 'payment',
                   date: p.paidAt,
                   paidAt: p.paidAt,
@@ -683,6 +686,8 @@ const CustomerDebtHistoryModal = forwardRef(({
           const g = map.get(payDateKey);
           g.payments.push({
             id: p.id,
+            customerId: p.customerId,
+            rawPayment: p,
             type: 'payment',
             date: p.paidAt,
             paidAt: p.paidAt,
