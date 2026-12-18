@@ -393,21 +393,27 @@ const DebtModal = forwardRef(({ customerId, customerName: propCustomerName, onRe
         return;
       }
 
-      // Kiểm tra xem có món nào trong giỏ hàng có đơn giá thay đổi so với giá riêng hoặc giá mặc định
-      const changedPriceItems = cartItems.filter((item) => {
-        const origPrice = Number(item.product?.customPrice ?? item.product?.defaultPrice ?? 0);
-        return Math.abs(Number(item.price) - origPrice) > 0.01;
-      });
+      // Kiểm tra xem có món nào trong giỏ hàng có đơn giá thay đổi so với giá riêng hoặc giá mặc định MỚI NHẤT của khách hàng
+      const liveProductMap = new Map((products || []).map((p) => [p.id, p]));
+      const changedPriceItems = cartItems.reduce((acc, item) => {
+        const prodId = item.product?.id || item.productId;
+        const liveProd = (prodId && liveProductMap.get(prodId)) || item.product;
+        const origPrice = Number(liveProd?.customPrice ?? liveProd?.defaultPrice ?? 0);
+        if (Math.abs(Number(item.price) - origPrice) > 0.01) {
+          acc.push({
+            productId: prodId,
+            productName: liveProd?.name || item.product?.name,
+            oldPrice: origPrice,
+            newPrice: item.price,
+          });
+        }
+        return acc;
+      }, []);
 
       // Nếu có món đổi giá, hiển thị pop-up hỏi phạm vi áp dụng (Chỉ lần này vs Cập nhật từ bây giờ)
       if (changedPriceItems.length > 0) {
         priceChangeReasonModalRef.current?.open({
-          items: changedPriceItems.map((item) => ({
-            productId: item.product?.id || item.productId,
-            productName: item.product?.name,
-            oldPrice: Number(item.product?.customPrice ?? item.product?.defaultPrice ?? 0),
-            newPrice: item.price,
-          })),
+          items: changedPriceItems,
           customerName: currentCustomerName || 'Khách hàng',
           customerId,
           allowScopeSelection: true,

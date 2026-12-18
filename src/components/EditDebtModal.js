@@ -1,5 +1,5 @@
 // meat-management-fe/src/components/EditDebtModal.js
-import React, { useState, forwardRef, useImperativeHandle, useRef } from 'react';
+import React, { useState, useEffect, forwardRef, useImperativeHandle, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -145,12 +145,41 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
     matchItemSearch(product, productSearch, ['name', 'unit'])
   );
 
+  // Đồng bộ metadata sản phẩm (giá riêng, giá gốc của ĐÚNG khách hàng hiện tại) vào giỏ hàng ngay khi tải xong
+  // Tránh tuyệt đối lỗi dính giá riêng của khách hàng đã sửa ở lần mở modal trước
+  useEffect(() => {
+    if (!visible || !customerId || !Array.isArray(productsResponse?.data) || productsResponse.data.length === 0) return;
+    const liveMap = new Map(productsResponse.data.map((p) => [p.id, p]));
+    setCartItems((prev) => {
+      if (!Array.isArray(prev) || prev.length === 0) return prev;
+      let hasUpdate = false;
+      const next = prev.map((item) => {
+        const prodId = item.product?.id;
+        const liveProd = prodId ? liveMap.get(prodId) : null;
+        if (!liveProd) return item;
+        if (
+          item.product?.customPrice === liveProd.customPrice &&
+          item.product?.defaultPrice === liveProd.defaultPrice &&
+          item.product?.costPrice === liveProd.costPrice &&
+          item.product?.name === liveProd.name
+        ) {
+          return item;
+        }
+        hasUpdate = true;
+        return { ...item, product: liveProd };
+      });
+      return hasUpdate ? next : prev;
+    });
+  }, [visible, customerId, productsResponse]);
+
   // ─── Phơi bày open/close ra ngoài cho component cha ───────────────────
   useImperativeHandle(ref, () => ({
     open: (transaction) => {
       if (!transaction) return;
+      const targetCustomerId = transaction.customerId || ownerCustomerId;
+      const isSameLoadedCustomer = Boolean(targetCustomerId && targetCustomerId === customerId);
       setTransactionId(transaction.id);
-      setCustomerId(transaction.customerId || ownerCustomerId); // Ưu tiên ID trong giao dịch, fallback sang khách hàng đang xem
+      setCustomerId(targetCustomerId); // Ưu tiên ID trong giao dịch, fallback sang khách hàng đang xem
       setCustomerName(transaction.customer?.name || '');
       setTransactionData(transaction);
 
@@ -216,7 +245,7 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
             if (price < 1000) price *= 1000;
             prodName = starMatch[3].trim();
           }
-          const matchedProd = (products || []).find(
+          const matchedProd = (isSameLoadedCustomer ? (products || []) : []).find(
             (p) => p.name.trim().toLowerCase() === prodName.toLowerCase()
           ) || {
             id: `custom_parsed_${Date.now()}`,
@@ -231,6 +260,7 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
             product: matchedProd,
             quantity: qty,
             price,
+            originalTxPrice: price,
             costPrice: 0,
             displayQuantity: String(qty),
             displayPrice: formatNumberString(price.toString()),
@@ -238,8 +268,8 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
           };
         } else {
           (transaction.items || []).forEach((it) => {
-            // Tìm sản phẩm tương ứng trong danh mục để lấy thông tin đầy đủ
-            const prod = products.find((p) => p.id === it.productId) || {
+            // Chỉ dùng products đang cache nếu đúng cùng khách hàng, tránh lấy nhầm giá riêng của khách đã sửa trước đó
+            const prod = (isSameLoadedCustomer ? products : []).find((p) => p.id === it.productId) || {
               id: it.productId || `prod_${Math.random()}`,
               name: it.product?.name || 'Sản phẩm đã bị xóa',
               unit: it.product?.unit || 'kg',
@@ -257,6 +287,7 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
               mergedMap[key].amount = mergedMap[key].quantity * priceVal;
               mergedMap[key].displayQuantity = mergedMap[key].quantity.toString();
               mergedMap[key].price = priceVal;
+              mergedMap[key].originalTxPrice = priceVal;
               mergedMap[key].costPrice = costVal;
               mergedMap[key].displayPrice = formatNumberString(priceVal.toString());
             } else {
@@ -266,6 +297,7 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
                 product: prod,
                 quantity: qty,
                 price: priceVal,
+                originalTxPrice: priceVal,
                 costPrice: costVal,
                 displayQuantity: it.quantity ? it.quantity.toString() : '1',
                 displayPrice: formatNumberString(priceVal.toString()),
@@ -382,6 +414,7 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
             ? {
                 ...item,
                 product: currentProduct,
+                originalTxPrice: item.product?.id === currentProduct?.id ? item.originalTxPrice : undefined,
                 quantity: q,
                 price: p,
                 costPrice: currentProduct?.costPrice !== undefined ? currentProduct.costPrice : (item.costPrice || 0),
@@ -538,20 +571,45 @@ const EditDebtModal = forwardRef(({ onRefresh, customerId: ownerCustomerId }, re
         costPrice: item.costPrice !== undefined ? item.costPrice : (item.product?.costPrice || 0),
       }));
 
-      // Kiểm tra xem có món nào có đơn giá thay đổi so với giá gốc không
-      const changedPriceItems = cartItems.filter((item) => {
-        const origPrice = Number(item.product?.customPrice ?? item.product?.defaultPrice ?? 0);
-        return Math.abs(Number(item.price) - origPrice) > 0.01;
-      });
+      // Lấy danh sách sản phẩm + giá riêng MỚI NHẤT của đúng khách hàng hiện tại để đối chiếu
+      let liveProductsList = products;
+      if ((!liveProductsList || liveProductsList.length === 0) && customerId) {
+        try {
+          const refreshed = await refetchProducts();
+          liveProductsList = (refreshed?.data?.data || []).filter(
+            (p) => p.name !== 'Tiền hàng' && !p.name.toLowerCase().startsWith('tiền')
+          );
+        } catch {
+          // Bỏ qua nếu không tải lại được, dùng danh sách hiện có
+        }
+      }
+      const liveProductMap = new Map((liveProductsList || []).map((p) => [p.id, p]));
+
+      // Chỉ hỏi lý do cho những món THỰC SỰ được người dùng sửa đơn giá (hoặc món thêm mới)
+      // VÀ có đơn giá mới khác với giá riêng / giá mặc định hiện tại của ĐÚNG khách hàng này
+      const changedPriceItems = cartItems.reduce((acc, item) => {
+        const prodId = item.product?.id || item.productId;
+        const liveProd = (prodId && liveProductMap.get(prodId)) || item.product;
+        const wasEditedInThisModal =
+          item.originalTxPrice === undefined ||
+          Math.abs(Number(item.price) - Number(item.originalTxPrice)) > 0.01;
+        if (!wasEditedInThisModal) return acc;
+
+        const origPrice = Number(liveProd?.customPrice ?? liveProd?.defaultPrice ?? 0);
+        if (Math.abs(Number(item.price) - origPrice) > 0.01) {
+          acc.push({
+            productId: prodId,
+            productName: liveProd?.name || item.product?.name,
+            oldPrice: origPrice,
+            newPrice: item.price,
+          });
+        }
+        return acc;
+      }, []);
 
       if (changedPriceItems.length > 0) {
         priceChangeReasonModalRef.current?.open({
-          items: changedPriceItems.map((item) => ({
-            productId: item.product?.id || item.productId,
-            productName: item.product?.name,
-            oldPrice: Number(item.product?.customPrice ?? item.product?.defaultPrice ?? 0),
-            newPrice: item.price,
-          })),
+          items: changedPriceItems,
           customerName: customerName || 'Khách hàng',
           customerId: customerId || transactionData?.customerId || null,
           allowScopeSelection: true,
