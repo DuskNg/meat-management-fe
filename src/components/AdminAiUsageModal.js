@@ -15,6 +15,10 @@ import { api } from '../api/client';
 const FEATURE_LABELS = {
   VOICE_TO_TEXT: '🎤 Voice to text',
   SCAN_TICKET: '📸 Chụp tích kê',
+  STAFF_SUBMISSION_IMAGE: '🧾 Ảnh hóa đơn NV',
+  STAFF_SUBMISSION_VIDEO: '🎥 Video cân thịt NV',
+  STAFF_SUBMISSION_IMAGE_RETRY: '🔄 Quét lại ảnh NV',
+  STAFF_SUBMISSION_VIDEO_RETRY: '🔄 Quét lại video NV',
 };
 
 const getTodayString = () => {
@@ -150,9 +154,14 @@ const AdminAiUsageModal = forwardRef((props, ref) => {
                   </View>
                   <Text style={styles.recordMeta}>
                     {new Date(record.createdAt).toLocaleString('vi-VN')} · {record.model}
+                    {record.serviceTier ? ` · ${record.serviceTier === 'flex' ? 'Flex -50%' : record.serviceTier}` : ''}
+                    {record.usedFlexFallback ? ' (lùi Standard)' : ''}
                   </Text>
                   <Text style={styles.recordMeta}>
-                    Input: {(record.inputTokens || 0).toLocaleString()} · Output: {(record.outputTokens || 0).toLocaleString()}
+                    Input: {(record.inputTokens || 0).toLocaleString()}
+                    {record.cachedTokens ? ` (Cache: ${record.cachedTokens.toLocaleString()})` : ''}
+                    {' · '}Output: {(record.outputTokens || 0).toLocaleString()}
+                    {record.thoughtsTokens ? ` (Suy luận: ${record.thoughtsTokens.toLocaleString()})` : ''}
                   </Text>
                 </View>
               ))}
