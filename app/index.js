@@ -140,7 +140,16 @@ export default function DashboardScreen() {
   const router = useRouter();
   const auth = useAuthStore();
   const { width: windowWidth } = useWindowDimensions();
+  // Phân tầng kích thước màn hình để bảng, sidebar và các nút thao tác luôn mượt mà, không bị cắt ngang
   const isDesktop = Platform.OS === 'web' && windowWidth >= 1024;
+  const showRightSidebar = Platform.OS === 'web' && windowWidth >= 1280;
+  const isCompactDesktop = isDesktop && windowWidth < 1380;
+  const isSmallMobile = windowWidth < 400;
+  const isCompactMobile = !isDesktop && windowWidth < 520;
+  const isTablet = !isDesktop && windowWidth >= 600;
+  // Đồng bộ tuyệt đối chiều rộng cột thao tác giữa tiêu đề bảng và từng dòng dữ liệu
+  const pcCustomerActionsWidth = auth.user?.workspaceMember ? 96 : (isCompactDesktop ? 310 : 334);
+  const pcSupplierActionsWidth = isCompactDesktop ? 344 : 368;
   const { setLock, removeLock, getLock, syncLocks } = useLockStore();
   const params = useLocalSearchParams();
   const modalRef = useRef(null);
@@ -1261,10 +1270,11 @@ export default function DashboardScreen() {
         <View
           style={[
             styles.pcTableRow,
+            isCompactDesktop && styles.pcTableRowCompact,
             index % 2 === 1 && styles.pcTableRowAlt,
           ]}
         >
-          <Text style={styles.pcColStt}>{index + 1}</Text>
+          <Text style={[styles.pcColStt, isCompactDesktop && styles.pcColSttCompact]}>{index + 1}</Text>
 
           <TouchableOpacity
             style={styles.pcColCustomer}
@@ -1285,7 +1295,7 @@ export default function DashboardScreen() {
             </View>
           </TouchableOpacity>
 
-          <View style={styles.pcColDebt}>
+          <View style={[styles.pcColDebt, isCompactDesktop && styles.pcColDebtCompact]}>
             {hasDebt ? (
               <Text style={[styles.pcDebtAmount, { color: '#9F1239' }]} numberOfLines={1}>
                 {formatCurrency(item.debt)}
@@ -1298,50 +1308,56 @@ export default function DashboardScreen() {
               </View>
             ) : (
               <View style={styles.noDebtBadge}>
-                <Text style={styles.noDebtBadgeText}>Đã trả đủ ✅</Text>
+                <Text style={styles.noDebtBadgeText} numberOfLines={1}>Đã trả đủ ✅</Text>
               </View>
             )}
           </View>
 
-          <View style={styles.pcColSupplierActions}>
+          <View style={[styles.pcColSupplierActions, { width: pcSupplierActionsWidth }, isCompactDesktop && styles.pcColActionsCompact]}>
             <TouchableOpacity
-              style={styles.viewDebtBtn}
+              style={[styles.viewDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
               onPress={() => {
                 setSelectedSupplier(item);
                 supplierHistoryModalRef.current?.open(item);
               }}
               activeOpacity={0.6}
             >
-              <Text style={styles.viewDebtBtnText}>👁️ Lịch sử</Text>
+              <Text style={[styles.viewDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                👁️ Lịch sử
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.addDebtBtn}
+              style={[styles.addDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
               onPress={() => {
                 setSelectedSupplier(item);
                 supplierDebtModalRef.current?.open(item);
               }}
               activeOpacity={0.6}
             >
-              <Text style={styles.addDebtBtnText}>📥 Nhập hàng</Text>
+              <Text style={[styles.addDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                📥 Nhập hàng
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.payBadDebtBtn}
+              style={[styles.payBadDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
               onPress={() => {
                 setSelectedSupplier(item);
                 supplierPaymentModalRef.current?.open(item.debt > 0 ? item.debt : '', item);
               }}
               activeOpacity={0.6}
             >
-                <Text style={styles.payBadDebtBtnText}>
-                  💵 Trả tiền
-                </Text>
+              <Text style={[styles.payBadDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                💵 Trả tiền
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.deleteSupplierBtn}
+              style={[styles.deleteSupplierBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
               onPress={() => confirmDeleteSupplier(item)}
               activeOpacity={0.6}
             >
-              <Text style={styles.deleteSupplierBtnText}>🗑️ Xóa</Text>
+              <Text style={[styles.deleteSupplierBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                🗑️ Xóa
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1394,55 +1410,64 @@ export default function DashboardScreen() {
 
           <View style={styles.cardDivider} />
 
-          {/* PHẦN DƯỚI: Các nút hành động */}
+          {/* PHẦN DƯỚI: Các nút hành động trải đều 1 hàng gọn đẹp trên mọi kích thước điện thoại & tablet */}
           <View style={styles.cardDebtContainer}>
-            <View style={styles.actionsRightGroup}>
+            <View style={[styles.actionsRightGroup, isCompactMobile && styles.actionsRowFullWidth, isSmallMobile && { gap: 4 }]}>
               {/* Nút xem lịch sử dòng tiền */}
               <AnimatedPressable
-                style={styles.viewDebtBtn}
+                style={[styles.viewDebtBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlex]}
                 onPress={() => {
                   setSelectedSupplier(item);
                   supplierHistoryModalRef.current?.open(item);
                 }}
                 activeOpacity={0.6}
               >
-                <Text style={styles.viewDebtBtnText}>👁️ Lịch sử</Text>
+                <Text style={[styles.viewDebtBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                  👁️ Lịch sử
+                </Text>
               </AnimatedPressable>
 
               {/* Nút nhập hàng ghi nợ thêm */}
               <AnimatedPressable
-                style={styles.addDebtBtn}
+                style={[styles.addDebtBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlexWide]}
                 onPress={() => {
                   setSelectedSupplier(item);
                   supplierDebtModalRef.current?.open(item);
                 }}
                 activeOpacity={0.6}
               >
-                <Text style={styles.addDebtBtnText}>📥 Nhập hàng</Text>
+                <Text style={[styles.addDebtBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                  📥 Nhập hàng
+                </Text>
               </AnimatedPressable>
 
               {/* Nút trả tiền hàng */}
               <AnimatedPressable
-                style={styles.payBadDebtBtn}
+                style={[styles.payBadDebtBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlex]}
                 onPress={() => {
                   setSelectedSupplier(item);
                   supplierPaymentModalRef.current?.open(item.debt > 0 ? item.debt : '', item);
                 }}
                 activeOpacity={0.6}
               >
-                  <Text style={styles.payBadDebtBtnText}>
-                    💵 Trả tiền
-                  </Text>
+                <Text style={[styles.payBadDebtBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                  💵 Trả tiền
+                </Text>
               </AnimatedPressable>
 
-              {/* Nút xóa nhà cung cấp */}
+              {/* Nút xóa nhà cung cấp: thu gọn thành icon trên màn hình nhỏ để không bị rớt dòng */}
               <AnimatedPressable
-                style={styles.deleteSupplierBtn}
+                style={[
+                  styles.deleteSupplierBtn,
+                  styles.cardActionBtn,
+                  windowWidth < 460 && styles.mobileDeleteIconBtn,
+                ]}
                 onPress={() => confirmDeleteSupplier(item)}
                 activeOpacity={0.6}
+                accessibilityLabel="Xóa nhà cung cấp"
               >
-                <Text style={styles.deleteSupplierBtnText}>
-                  🗑️ Xóa
+                <Text style={[styles.deleteSupplierBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                  {windowWidth < 460 ? '🗑️' : '🗑️ Xóa'}
                 </Text>
               </AnimatedPressable>
             </View>
@@ -1804,7 +1829,7 @@ export default function DashboardScreen() {
             }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.empActionBtnTextSingle, { color: '#334155' }]}>👁️ Lịch sử</Text>
+            <Text style={[styles.empActionBtnTextSingle, { color: '#334155' }]} numberOfLines={1}>👁️ Lịch sử</Text>
           </AnimatedPressable>
 
           <AnimatedPressable
@@ -1815,7 +1840,7 @@ export default function DashboardScreen() {
             }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.empActionBtnTextSingle, { color: '#DC2626' }]}>📝 Xin nghỉ</Text>
+            <Text style={[styles.empActionBtnTextSingle, { color: '#DC2626' }]} numberOfLines={1}>📝 Xin nghỉ</Text>
           </AnimatedPressable>
 
           <AnimatedPressable
@@ -1826,7 +1851,7 @@ export default function DashboardScreen() {
             }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.empActionBtnTextSingle, { color: '#D97706' }]}>💸 Ứng lương</Text>
+            <Text style={[styles.empActionBtnTextSingle, { color: '#D97706' }]} numberOfLines={1}>💸 Ứng lương</Text>
           </AnimatedPressable>
 
           <AnimatedPressable
@@ -1843,7 +1868,7 @@ export default function DashboardScreen() {
             }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.empActionBtnTextSingle, { color: '#FFFFFF', fontWeight: 'bold' }]}>💵 Trả lương</Text>
+            <Text style={[styles.empActionBtnTextSingle, { color: '#FFFFFF', fontWeight: 'bold' }]} numberOfLines={1}>💵 Trả lương</Text>
           </AnimatedPressable>
         </View>
 
@@ -1932,6 +1957,7 @@ export default function DashboardScreen() {
         <View
           style={[
             styles.pcTableRow,
+            isCompactDesktop && styles.pcTableRowCompact,
             index % 2 === 1 && styles.pcTableRowAlt,
             activeMenuId === item.id && { zIndex: 100, elevation: 100 },
           ]}
@@ -1940,7 +1966,7 @@ export default function DashboardScreen() {
             <ResourceLockOverlay lockInfo={activeLock} borderRadius={8} />
           ) : null}
 
-          <Text style={styles.pcColStt}>{index + 1}</Text>
+          <Text style={[styles.pcColStt, isCompactDesktop && styles.pcColSttCompact]}>{index + 1}</Text>
 
           <TouchableOpacity
             style={styles.pcColCustomer}
@@ -1966,7 +1992,7 @@ export default function DashboardScreen() {
           </TouchableOpacity>
 
           {!isEmployee && (
-            <View style={styles.pcColDebt}>
+            <View style={[styles.pcColDebt, isCompactDesktop && styles.pcColDebtCompact]}>
               {hasDebt ? (
                 <Text style={styles.pcDebtAmount} numberOfLines={1}>{formatCurrency(item.debt)}</Text>
               ) : isOverpaid ? (
@@ -1977,62 +2003,72 @@ export default function DashboardScreen() {
                 </View>
               ) : (
                 <View style={styles.noDebtBadge}>
-                  <Text style={styles.noDebtBadgeText}>Hết nợ ✅</Text>
+                  <Text style={styles.noDebtBadgeText} numberOfLines={1}>Hết nợ ✅</Text>
                 </View>
               )}
             </View>
           )}
 
-          <View style={styles.pcColActions}>
+          <View style={[styles.pcColActions, { width: pcCustomerActionsWidth }, isCompactDesktop && styles.pcColActionsCompact]}>
             {isEmployee ? (
               <TouchableOpacity
-                style={styles.addDebtBtn}
+                style={[styles.addDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
                 onPress={() => {
                   setSelectedCustomerId(item.id);
                   debtModalRef.current?.open();
                 }}
                 activeOpacity={0.6}
               >
-                <Text style={styles.addDebtBtnText}>Ghi nợ</Text>
+                <Text style={[styles.addDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                  Ghi nợ
+                </Text>
               </TouchableOpacity>
             ) : (
               <>
                 <TouchableOpacity
-                  style={styles.viewDebtBtn}
+                  style={[styles.viewDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
                   onPress={() => {
                     setSelectedCustomerId(item.id);
                     customerDebtHistoryModalRef.current?.open(item);
                   }}
                   activeOpacity={0.6}
                 >
-                  <Text style={styles.viewDebtBtnText}>Xem nợ</Text>
+                  <Text style={[styles.viewDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                    Xem nợ
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.addDebtBtn}
+                  style={[styles.addDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
                   onPress={() => {
                     setSelectedCustomerId(item.id);
                     debtModalRef.current?.open();
                   }}
                   activeOpacity={0.6}
                 >
-                  <Text style={styles.addDebtBtnText}>Ghi nợ</Text>
+                  <Text style={[styles.addDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                    Ghi nợ
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.returnGoodsBtn}
+                  style={[styles.returnGoodsBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
                   onPress={() => {
                     setSelectedCustomerId(item.id);
                     returnGoodsModalRef.current?.open(item);
                   }}
                   activeOpacity={0.6}
                 >
-                  <Text style={styles.returnGoodsBtnText}>Trả hàng</Text>
+                  <Text style={[styles.returnGoodsBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                    Trả hàng
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.exportDebtBtn}
+                  style={[styles.exportDebtBtn, styles.pcActionBtn, isCompactDesktop && styles.pcActionBtnCompact]}
                   onPress={() => exportDebtModalRef.current?.open(item)}
                   activeOpacity={0.6}
                 >
-                  <Text style={styles.exportDebtBtnText}>Xuất nợ</Text>
+                  <Text style={[styles.exportDebtBtnText, styles.pcActionBtnText, isCompactDesktop && styles.pcActionBtnTextCompact]} numberOfLines={1}>
+                    Xuất nợ
+                  </Text>
                 </TouchableOpacity>
               </>
             )}
@@ -2040,7 +2076,7 @@ export default function DashboardScreen() {
             {!isEmployee && (
               <View style={styles.actionMenuContainer}>
                 <TouchableOpacity
-                  style={styles.threeDotsBtn}
+                  style={[styles.threeDotsBtn, styles.pcThreeDotsBtn]}
                   onPress={() => setActiveMenuId(activeMenuId === item.id ? null : item.id)}
                   activeOpacity={0.6}
                 >
@@ -2154,13 +2190,20 @@ export default function DashboardScreen() {
           {/* Đường phân cách nét đứt nhẹ */}
           <View style={styles.cardDivider} />
 
-          {/* PHẦN DƯỚI: Các nút hành động */}
+          {/* PHẦN DƯỚI: Các nút hành động trải đều mượt mà trên mobile và gọn gàng trên tablet */}
           <View style={styles.cardDebtContainer}>
-            <View style={styles.actionsRightGroup}>
+            <View
+              style={[
+                styles.actionsRightGroup,
+                isCompactMobile && !isBadDebtCustomer && !isEmployee && styles.actionsRowFullWidth,
+                isSmallMobile && { gap: 4 },
+              ]}
+            >
               {isBadDebtCustomer ? (
                 <TouchableOpacity
                   style={[
                     styles.payBadDebtBtn,
+                    styles.cardActionBtn,
                     item.debt <= 0 && styles.payBadDebtBtnDisabled
                   ]}
                   onPress={(e) => {
@@ -2176,15 +2219,16 @@ export default function DashboardScreen() {
                 >
                   <Text style={[
                     styles.payBadDebtBtnText,
+                    styles.cardActionBtnText,
                     item.debt <= 0 && styles.payBadDebtBtnTextDisabled
-                  ]}>
+                  ]} numberOfLines={1}>
                     {item.debt <= 0 ? '✅ Đã trả đủ' : '💰 Đã trả'}
                   </Text>
                 </TouchableOpacity>
               ) : isEmployee ? (
                 // Nhân viên: chỉ hiện nút Ghi nợ, ẩn Xem nợ và Xuất nợ
                 <TouchableOpacity
-                  style={styles.addDebtBtn}
+                  style={[styles.addDebtBtn, styles.cardActionBtn]}
                   onPress={(e) => {
                     if (e && e.stopPropagation) {
                       e.stopPropagation();
@@ -2194,12 +2238,12 @@ export default function DashboardScreen() {
                   }}
                   activeOpacity={0.6}
                 >
-                  <Text style={styles.addDebtBtnText}>Ghi nợ</Text>
+                  <Text style={[styles.addDebtBtnText, styles.cardActionBtnText]} numberOfLines={1}>Ghi nợ</Text>
                 </TouchableOpacity>
               ) : (
                 <>
                   <TouchableOpacity
-                    style={styles.viewDebtBtn}
+                    style={[styles.viewDebtBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlex]}
                     onPress={(e) => {
                       if (e && e.stopPropagation) {
                         e.stopPropagation();
@@ -2209,11 +2253,13 @@ export default function DashboardScreen() {
                     }}
                     activeOpacity={0.6}
                   >
-                    <Text style={styles.viewDebtBtnText}>Xem nợ</Text>
+                    <Text style={[styles.viewDebtBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                      Xem nợ
+                    </Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.addDebtBtn}
+                    style={[styles.addDebtBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlex]}
                     onPress={(e) => {
                       if (e && e.stopPropagation) {
                         e.stopPropagation();
@@ -2223,11 +2269,13 @@ export default function DashboardScreen() {
                     }}
                     activeOpacity={0.6}
                   >
-                    <Text style={styles.addDebtBtnText}>Ghi nợ</Text>
+                    <Text style={[styles.addDebtBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                      Ghi nợ
+                    </Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.returnGoodsBtn}
+                    style={[styles.returnGoodsBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlexWide]}
                     onPress={(e) => {
                       if (e && e.stopPropagation) {
                         e.stopPropagation();
@@ -2237,13 +2285,13 @@ export default function DashboardScreen() {
                     }}
                     activeOpacity={0.6}
                   >
-                    <Text style={styles.returnGoodsBtnText}>
+                    <Text style={[styles.returnGoodsBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
                       Trả hàng
                     </Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.exportDebtBtn}
+                    style={[styles.exportDebtBtn, styles.cardActionBtn, isCompactMobile && styles.mobileActionFlex]}
                     onPress={(e) => {
                       if (e && e.stopPropagation) {
                         e.stopPropagation();
@@ -2252,7 +2300,9 @@ export default function DashboardScreen() {
                     }}
                     activeOpacity={0.6}
                   >
-                    <Text style={styles.exportDebtBtnText}>Xuất nợ</Text>
+                    <Text style={[styles.exportDebtBtnText, styles.cardActionBtnText, isSmallMobile && styles.cardActionBtnTextSmall]} numberOfLines={1}>
+                      Xuất nợ
+                    </Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -2261,7 +2311,7 @@ export default function DashboardScreen() {
               {!isEmployee && (
                 <View style={styles.actionMenuContainer}>
                   <TouchableOpacity
-                    style={styles.threeDotsBtn}
+                    style={[styles.threeDotsBtn, styles.cardThreeDotsBtn]}
                     onPress={(e) => {
                       if (e && e.stopPropagation) {
                         e.stopPropagation();
@@ -2330,7 +2380,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
+        <View style={[styles.contentWrapper, isTablet && styles.contentWrapperTablet, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER đơn giản: Nút Logout bên trái, Profile chủ tài khoản bên phải (Avatar bên trái Tên) */}
           <View style={styles.header}>
             <TouchableOpacity
@@ -2728,7 +2778,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFBEB" />
 
-        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
+        <View style={[styles.contentWrapper, isTablet && styles.contentWrapperTablet, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER nợ xấu: tông màu cam/vàng pastel */}
           <View style={[styles.header, styles.headerBadDebt]}>
             <TouchableOpacity
@@ -2932,7 +2982,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor="#EEF2F6" />
 
-        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
+        <View style={[styles.contentWrapper, isTablet && styles.contentWrapperTablet, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER nhân viên: Indigo pastel nhạt */}
           <View style={[styles.header, styles.headerEmployee]}>
             <TouchableOpacity
@@ -3140,7 +3190,7 @@ export default function DashboardScreen() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFF1F1" />
 
-        <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
+        <View style={[styles.contentWrapper, isTablet && styles.contentWrapperTablet, isDesktop && styles.contentWrapperDesktop]}>
           {/* HEADER nhà cung cấp: tông màu đỏ pastel nhạt */}
           <View style={[styles.header, styles.headerSupplier]}>
             <TouchableOpacity
@@ -3166,53 +3216,56 @@ export default function DashboardScreen() {
             </TouchableOpacity>
           </View>
 
-          <View style={isDesktop ? styles.desktopBodyLayout : { flex: 1 }}>
+          <View style={isDesktop ? [styles.desktopBodyLayout, isCompactDesktop && styles.desktopBodyLayoutCompact] : { flex: 1 }}>
             {isDesktop && (
-              <ScrollView style={styles.desktopSidebarLeft} showsVerticalScrollIndicator={false}>
+              <ScrollView
+                style={[styles.desktopSidebarLeft, isCompactDesktop && styles.desktopSidebarLeftCompact]}
+                showsVerticalScrollIndicator={false}
+              >
                 <Text style={styles.desktopSidebarTitle}>🔄 CHUYỂN MÀN HÌNH</Text>
                 <TouchableOpacity
                   style={styles.pcQuickActionBtn}
                   onPress={() => router.replace({ pathname: '/', params: { view: 'customers' } })}
                 >
                   <Text style={styles.pcQuickActionIcon}>👥</Text>
-                  <Text style={styles.pcQuickActionLabel}>Công nợ khách</Text>
+                  <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Công nợ khách</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.pcQuickActionBtn, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}
                   activeOpacity={1}
                 >
                   <Text style={styles.pcQuickActionIcon}>🚚</Text>
-                  <Text style={[styles.pcQuickActionLabel, { color: '#9F1239', fontWeight: '800' }]}>Quản lý tiền hàng</Text>
+                  <Text style={[styles.pcQuickActionLabel, { color: '#9F1239', fontWeight: '800' }]} numberOfLines={1}>Quản lý tiền hàng</Text>
                 </TouchableOpacity>
 
                 <View style={styles.pcSidebarDivider} />
                 <Text style={styles.desktopSidebarTitle}>⚡ TÁC VỤ TIỀN HÀNG</Text>
                 <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => addSupplierModalRef.current?.open()}>
                   <Text style={styles.pcQuickActionIcon}>➕</Text>
-                  <Text style={styles.pcQuickActionLabel}>Thêm nhà cung cấp</Text>
+                  <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Thêm nhà cung cấp</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => profitManagementModalRef.current?.open()}>
                   <Text style={styles.pcQuickActionIcon}>📈</Text>
-                  <Text style={styles.pcQuickActionLabel}>Đối soát lãi / lỗ</Text>
+                  <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Đối soát lãi / lỗ</Text>
                 </TouchableOpacity>
               </ScrollView>
             )}
 
             <View style={isDesktop ? styles.desktopMainCol : { flex: 1 }}>
               {/* TỔNG TIỀN NỢ NHÀ CUNG CẤP */}
-              <View style={styles.summaryCardSupplier}>
+              <View style={[styles.summaryCardSupplier, isDesktop && styles.desktopSectionMargin]}>
                 <Text style={styles.summaryLabelSupplier}>📦 TỔNG NỢ LÒ / NHÀ CUNG CẤP:</Text>
                 <Text style={styles.summaryValueSupplier}>{formatCurrency(totalSupplierDebt)}</Text>
               </View>
 
               {/* NÚT THÊM NHÀ CUNG CẤP & ĐỐI SOÁT LÃI/LỖ */}
-              <View style={{ flexDirection: 'row', marginHorizontal: 16, marginTop: 0, marginBottom: 4, gap: 8 }}>
+              <View style={{ flexDirection: 'row', marginHorizontal: isDesktop ? 12 : 16, marginTop: 0, marginBottom: 8, gap: 8 }}>
                 <TouchableOpacity
                   style={[styles.addSupplierButtonFull, { flex: 1, marginHorizontal: 0 }]}
                   onPress={() => addSupplierModalRef.current?.open()}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.addSupplierButtonFullText}>➕ THÊM NCC</Text>
+                  <Text style={styles.addSupplierButtonFullText} numberOfLines={1}>➕ THÊM NCC</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -3223,12 +3276,12 @@ export default function DashboardScreen() {
                   onPress={() => profitManagementModalRef.current?.open()}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.addSupplierButtonFullText, { color: '#FFFFFF' }]}>📈 ĐỐI SOÁT LÃI/LỖ</Text>
+                  <Text style={[styles.addSupplierButtonFullText, { color: '#FFFFFF' }]} numberOfLines={1}>📈 ĐỐI SOÁT LÃI/LỖ</Text>
                 </TouchableOpacity>
               </View>
 
               {/* Ô TÌM KIẾM NHANH NHÀ CUNG CẤP */}
-              <View style={styles.searchContainer}>
+              <View style={[styles.searchContainer, isDesktop && styles.desktopSectionMargin]}>
                 <TextInput
                   style={styles.searchInput}
                   placeholder="🔍 Tìm nhà cung cấp thịt..."
@@ -3243,7 +3296,7 @@ export default function DashboardScreen() {
                 ) : null}
               </View>
 
-              <View style={styles.listHeaderContainer}>
+              <View style={[styles.listHeaderContainer, isDesktop && { paddingHorizontal: 12 }]}>
                 <Text style={styles.listHeaderSupplier}>📂 DANH SÁCH NHÀ CUNG CẤP ({filteredSuppliers.length})</Text>
               </View>
 
@@ -3262,11 +3315,15 @@ export default function DashboardScreen() {
                   stickyHeaderIndices={isDesktop && filteredSuppliers.length > 0 ? [0] : undefined}
                   ListHeaderComponent={
                     isDesktop && filteredSuppliers.length > 0 ? (
-                      <View style={styles.pcTableHeader}>
-                        <Text style={[styles.pcTableHeaderText, styles.pcColStt]}>#</Text>
+                      <View style={[styles.pcTableHeader, isCompactDesktop && styles.pcTableHeaderCompact]}>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColStt, isCompactDesktop && styles.pcColSttCompact]}>#</Text>
                         <Text style={[styles.pcTableHeaderText, styles.pcColCustomer]}>NHÀ CUNG CẤP</Text>
-                        <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>NỢ PHẢI TRẢ</Text>
-                        <Text style={[styles.pcTableHeaderText, styles.pcColSupplierActions, { textAlign: 'center' }]}>THAO TÁC</Text>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColDebt, isCompactDesktop && styles.pcColDebtCompact, { textAlign: 'right' }]}>
+                          NỢ PHẢI TRẢ
+                        </Text>
+                        <View style={[styles.pcHeaderActionsBox, { width: pcSupplierActionsWidth }]}>
+                          <Text style={styles.pcTableHeaderText} numberOfLines={1}>THAO TÁC</Text>
+                        </View>
                       </View>
                     ) : null
                   }
@@ -3279,12 +3336,15 @@ export default function DashboardScreen() {
               )}
             </View>
 
-            {isDesktop && (
-              <ScrollView style={styles.desktopSidebarRight} showsVerticalScrollIndicator={false}>
+            {showRightSidebar && (
+              <ScrollView
+                style={[styles.desktopSidebarRight, isCompactDesktop && styles.desktopSidebarRightCompact]}
+                showsVerticalScrollIndicator={false}
+              >
                 <Text style={styles.desktopSidebarTitle}>📦 TỔNG QUAN TIỀN HÀNG</Text>
                 <View style={styles.pcStatCardRed}>
-                  <Text style={styles.pcStatCardLabel}>Tổng nợ lò / NCC</Text>
-                  <Text style={[styles.pcStatCardValGreen, { color: '#9F1239' }]}>{formatCurrency(totalSupplierDebt)}</Text>
+                  <Text style={styles.pcStatCardLabel} numberOfLines={1}>Tổng nợ lò / NCC</Text>
+                  <Text style={[styles.pcStatCardValGreen, { color: '#9F1239' }]} numberOfLines={1}>{formatCurrency(totalSupplierDebt)}</Text>
                 </View>
 
                 <View style={styles.pcSidebarDivider} />
@@ -3305,7 +3365,9 @@ export default function DashboardScreen() {
                       <Text style={styles.pcTopDebtorName} numberOfLines={1}>
                         {idx + 1}. {s.name}
                       </Text>
-                      <Text style={[styles.pcTopDebtorDebt, { color: '#9F1239' }]}>{formatCurrency(s.debt)}</Text>
+                      <Text style={[styles.pcTopDebtorDebt, { color: '#9F1239' }]} numberOfLines={1}>
+                        {formatCurrency(s.debt)}
+                      </Text>
                     </TouchableOpacity>
                   ))}
               </ScrollView>
@@ -3387,7 +3449,7 @@ export default function DashboardScreen() {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      <View style={[styles.contentWrapper, isDesktop && styles.contentWrapperDesktop]}>
+      <View style={[styles.contentWrapper, isTablet && styles.contentWrapperTablet, isDesktop && styles.contentWrapperDesktop]}>
         {/* HEADER đơn giản: Nút Quay lại bên trái, Profile chủ tài khoản bên phải (Avatar bên trái Tên) */}
         <View style={styles.header}>
           <TouchableOpacity
@@ -3465,24 +3527,27 @@ export default function DashboardScreen() {
 
         {/* Toàn bộ thông báo (Hẹn ngày, Lịch giá thịt, Báo hàng, Tiền trả trong ngày, Lương, Định kỳ) đã được gom vào nút 🔔 trên Header */}
 
-        {/* Khung 3 cột trên PC (Trái: Tác vụ nhanh | Giữa: Bảng khách hàng | Phải: Hoạt động hôm nay) */}
-        <View style={isDesktop && !auth.user?.workspaceMember ? styles.desktopBodyLayout : { flex: 1 }}>
+        {/* Khung 2-3 cột trên PC (Trái: Tác vụ nhanh | Giữa: Bảng khách hàng | Phải: Hoạt động hôm nay từ >= 1280px) */}
+        <View style={isDesktop && !auth.user?.workspaceMember ? [styles.desktopBodyLayout, isCompactDesktop && styles.desktopBodyLayoutCompact] : { flex: 1 }}>
           {isDesktop && !auth.user?.workspaceMember && (
-            <ScrollView style={styles.desktopSidebarLeft} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={[styles.desktopSidebarLeft, isCompactDesktop && styles.desktopSidebarLeftCompact]}
+              showsVerticalScrollIndicator={false}
+            >
               <Text style={styles.desktopSidebarTitle}>🔄 CHUYỂN MÀN HÌNH</Text>
               <TouchableOpacity
                 style={[styles.pcQuickActionBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
                 activeOpacity={1}
               >
                 <Text style={styles.pcQuickActionIcon}>👥</Text>
-                <Text style={[styles.pcQuickActionLabel, { color: '#1D4ED8', fontWeight: '800' }]}>Công nợ khách</Text>
+                <Text style={[styles.pcQuickActionLabel, { color: '#1D4ED8', fontWeight: '800' }]} numberOfLines={1}>Công nợ khách</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.pcQuickActionBtn}
                 onPress={() => router.replace({ pathname: '/', params: { view: 'suppliers' } })}
               >
                 <Text style={styles.pcQuickActionIcon}>🚚</Text>
-                <Text style={styles.pcQuickActionLabel}>Quản lý tiền hàng</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Quản lý tiền hàng</Text>
               </TouchableOpacity>
 
               <View style={styles.pcSidebarDivider} />
@@ -3490,17 +3555,17 @@ export default function DashboardScreen() {
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => batchDebtModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>📥</Text>
-                <Text style={styles.pcQuickActionLabel}>Ghi nợ hàng loạt</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Ghi nợ hàng loạt</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => batchPaymentModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>💰</Text>
-                <Text style={styles.pcQuickActionLabel}>Thu nợ hàng loạt</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Thu nợ hàng loạt</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => staffSubmissionReviewModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>🤖</Text>
-                <Text style={styles.pcQuickActionLabel}>Duyệt đơn AI</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Duyệt đơn AI</Text>
                 {pendingStaffSubmissionCount > 0 && (
                   <View style={styles.pcQuickBadgePurple}>
                     <Text style={styles.pcQuickBadgeText}>{pendingStaffSubmissionCount}</Text>
@@ -3510,7 +3575,7 @@ export default function DashboardScreen() {
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => dailyReportModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>📅</Text>
-                <Text style={styles.pcQuickActionLabel}>Thống kê ngày</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Thống kê ngày</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -3518,12 +3583,12 @@ export default function DashboardScreen() {
                 onPress={handleOpenDailyBundlePreview}
               >
                 <Text style={styles.pcQuickActionIcon}>📦</Text>
-                <Text style={styles.pcQuickActionLabel}>Trọn bộ 4 ảnh ngày</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Trọn bộ 4 ảnh ngày</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => batchExportDebtModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>📊</Text>
-                <Text style={styles.pcQuickActionLabel}>Xuất nợ hàng loạt</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Xuất nợ hàng loạt</Text>
               </TouchableOpacity>
 
               <View style={styles.pcSidebarDivider} />
@@ -3531,39 +3596,39 @@ export default function DashboardScreen() {
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => customerGroupsModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>🏢</Text>
-                <Text style={styles.pcQuickActionLabel}>Nhóm nhà hàng</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Nhóm nhà hàng</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => regularCustomersModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>🌟</Text>
-                <Text style={styles.pcQuickActionLabel}>Khách quen</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Khách quen</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => productModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>🥩</Text>
-                <Text style={styles.pcQuickActionLabel}>Danh mục thịt</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Danh mục thịt</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => dailyPriceManagementModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>💹</Text>
-                <Text style={styles.pcQuickActionLabel}>Quản lý giá sạp</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Quản lý giá sạp</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => invoiceImageUploadModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>🧾</Text>
-                <Text style={styles.pcQuickActionLabel}>Ảnh hóa đơn R2</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Ảnh hóa đơn R2</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => portalManagementModalRef.current?.open()}>
                 <Text style={styles.pcQuickActionIcon}>🔗</Text>
-                <Text style={styles.pcQuickActionLabel}>Zalo Portal</Text>
+                <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Zalo Portal</Text>
               </TouchableOpacity>
             </ScrollView>
           )}
 
           <View style={isDesktop && !auth.user?.workspaceMember ? styles.desktopMainCol : { flex: 1 }}>
             {/* TỔNG TIỀN NỢ & KINH DOANH: Chỉ hiện với chủ tài khoản, ẩn với tài khoản thành viên */}
-            {!auth.user?.workspaceMember && <View style={styles.summaryCard}>
+            {!auth.user?.workspaceMember && <View style={[styles.summaryCard, isDesktop && styles.desktopSectionMargin]}>
               {/* Thanh tiêu đề nhỏ hiển thị tháng và gợi ý mở rộng */}
               <TouchableOpacity
                 style={styles.summaryCardTopHeader}
@@ -3764,7 +3829,7 @@ export default function DashboardScreen() {
             </View>}
 
             {/* HÀNG THỐNG KÊ & TÍNH NĂNG CHUNG (MỖI NÚT 1 NỬA 50%) */}
-            <View style={styles.topControlRowGroup}>
+            <View style={[styles.topControlRowGroup, isDesktop && styles.desktopSectionMargin]}>
               {/* Nút 1: Thống Kê / Báo Cáo */}
 
 
@@ -3775,14 +3840,14 @@ export default function DashboardScreen() {
                   onPress={() => setShowDebtToolsMenu((prev) => !prev)}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.topControlHalfBtnRightText}>
+                  <Text style={styles.topControlHalfBtnRightText} numberOfLines={1}>
                     ⚡ TÍNH NĂNG ▼
                   </Text>
                 </TouchableOpacity>
 
                 {/* Dropdown Menu chứa các tính năng tiện ích nợ */}
                 {showDebtToolsMenu && (
-                  <View style={styles.smartDebtDropdownMenu}>
+                  <View style={[styles.smartDebtDropdownMenu, { width: Math.min(340, Math.max(260, windowWidth - 32)) }]}>
                     <ScrollView
                       style={styles.smartDebtMenuScroll}
                       contentContainerStyle={styles.smartDebtMenuScrollContent}
@@ -4099,7 +4164,7 @@ export default function DashboardScreen() {
             </View>
 
             {/* Ô TÌM KIẾM NHANH KHÁCH QUEN */}
-            <View style={styles.searchContainer}>
+            <View style={[styles.searchContainer, isDesktop && styles.desktopSectionMargin]}>
               <TextInput
                 style={styles.searchInput}
                 placeholder="🔍 Gõ tên hoặc SĐT khách quen..."
@@ -4122,14 +4187,14 @@ export default function DashboardScreen() {
               }}
             />
 
-            <View style={styles.listHeaderContainer}>
-              <Text style={styles.listHeader}>👥 DANH SÁCH KHÁCH ({filteredCustomers.length})</Text>
+            <View style={[styles.listHeaderContainer, isDesktop && { paddingHorizontal: 12 }]}>
+              <Text style={styles.listHeader} numberOfLines={1}>👥 DANH SÁCH KHÁCH ({filteredCustomers.length})</Text>
               <TouchableOpacity
                 style={styles.addCustomerHeaderBtn}
                 onPress={() => modalRef.current?.open()}
                 activeOpacity={0.8}
               >
-                <Text style={styles.addCustomerHeaderBtnText}>➕ Thêm khách</Text>
+                <Text style={styles.addCustomerHeaderBtnText} numberOfLines={1}>➕ Thêm khách</Text>
               </TouchableOpacity>
             </View>
 
@@ -4148,13 +4213,17 @@ export default function DashboardScreen() {
                 stickyHeaderIndices={isDesktop && filteredCustomers.length > 0 ? [0] : undefined}
                 ListHeaderComponent={
                   isDesktop && filteredCustomers.length > 0 ? (
-                    <View style={styles.pcTableHeader}>
-                      <Text style={[styles.pcTableHeaderText, styles.pcColStt]}>#</Text>
+                    <View style={[styles.pcTableHeader, isCompactDesktop && styles.pcTableHeaderCompact]}>
+                      <Text style={[styles.pcTableHeaderText, styles.pcColStt, isCompactDesktop && styles.pcColSttCompact]}>#</Text>
                       <Text style={[styles.pcTableHeaderText, styles.pcColCustomer]}>KHÁCH HÀNG</Text>
                       {!auth.user?.workspaceMember && (
-                        <Text style={[styles.pcTableHeaderText, styles.pcColDebt, { textAlign: 'right' }]}>CÔNG NỢ</Text>
+                        <Text style={[styles.pcTableHeaderText, styles.pcColDebt, isCompactDesktop && styles.pcColDebtCompact, { textAlign: 'right' }]}>
+                          CÔNG NỢ
+                        </Text>
                       )}
-                      <Text style={[styles.pcTableHeaderText, styles.pcColActions, { textAlign: 'center' }]}>THAO TÁC</Text>
+                      <View style={[styles.pcHeaderActionsBox, { width: pcCustomerActionsWidth }]}>
+                        <Text style={styles.pcTableHeaderText} numberOfLines={1}>THAO TÁC</Text>
+                      </View>
                     </View>
                   ) : null
                 }
@@ -4167,26 +4236,29 @@ export default function DashboardScreen() {
             )}
           </View>
 
-          {isDesktop && !auth.user?.workspaceMember && (
-            <ScrollView style={styles.desktopSidebarRight} showsVerticalScrollIndicator={false}>
+          {showRightSidebar && !auth.user?.workspaceMember && (
+            <ScrollView
+              style={[styles.desktopSidebarRight, isCompactDesktop && styles.desktopSidebarRightCompact]}
+              showsVerticalScrollIndicator={false}
+            >
               <Text style={styles.desktopSidebarTitle}>📌 TÌNH TRẠNG HÔM NAY</Text>
 
               <TouchableOpacity style={styles.pcStatCardGreen} onPress={() => dailyReportModalRef.current?.open()}>
-                <Text style={styles.pcStatCardLabel}>💵 Đã thu hôm nay ({todayPaymentsSummary.count} lượt)</Text>
-                <Text style={styles.pcStatCardValGreen}>{formatCurrency(todayPaymentsSummary.totalAmount || 0)}</Text>
+                <Text style={styles.pcStatCardLabel} numberOfLines={1}>💵 Đã thu hôm nay ({todayPaymentsSummary.count} lượt)</Text>
+                <Text style={styles.pcStatCardValGreen} numberOfLines={1}>{formatCurrency(todayPaymentsSummary.totalAmount || 0)}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcStatCardOrange} onPress={() => deliveryRequestsModalRef.current?.open()}>
                 <View style={styles.pcStatRowBetween}>
-                  <Text style={styles.pcStatCardLabel}>📦 Báo hàng chưa lên đơn</Text>
-                  <Text style={styles.pcStatCountOrange}>{unbilledDeliveryData?.unbilledCount || 0} quán</Text>
+                  <Text style={styles.pcStatCardLabel} numberOfLines={1}>📦 Báo hàng chưa lên đơn</Text>
+                  <Text style={styles.pcStatCountOrange} numberOfLines={1}>{unbilledDeliveryData?.unbilledCount || 0} quán</Text>
                 </View>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcStatCardPurple} onPress={() => staffSubmissionReviewModalRef.current?.open()}>
                 <View style={styles.pcStatRowBetween}>
-                  <Text style={styles.pcStatCardLabel}>🤖 Đơn AI chờ duyệt</Text>
-                  <Text style={styles.pcStatCountPurple}>{pendingStaffSubmissionCount} đơn</Text>
+                  <Text style={styles.pcStatCardLabel} numberOfLines={1}>🤖 Đơn AI chờ duyệt</Text>
+                  <Text style={styles.pcStatCountPurple} numberOfLines={1}>{pendingStaffSubmissionCount} đơn</Text>
                 </View>
               </TouchableOpacity>
 
@@ -4201,15 +4273,15 @@ export default function DashboardScreen() {
                 }}
               >
                 <View style={styles.pcStatRowBetween}>
-                  <Text style={styles.pcStatCardLabel}>⚠️ Đơn trùng nghi ngờ</Text>
-                  <Text style={styles.pcStatCountRed}>{globalDuplicates?.length || 0} đơn</Text>
+                  <Text style={styles.pcStatCardLabel} numberOfLines={1}>⚠️ Đơn trùng nghi ngờ</Text>
+                  <Text style={styles.pcStatCountRed} numberOfLines={1}>{globalDuplicates?.length || 0} đơn</Text>
                 </View>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.pcStatCardBlue} onPress={() => notificationCenterModalRef.current?.open()}>
                 <View style={styles.pcStatRowBetween}>
-                  <Text style={styles.pcStatCardLabel}>🔔 Trung tâm thông báo</Text>
-                  <Text style={styles.pcStatCountBlue}>{totalHeaderNotificationCount} mục</Text>
+                  <Text style={styles.pcStatCardLabel} numberOfLines={1}>🔔 Trung tâm thông báo</Text>
+                  <Text style={styles.pcStatCountBlue} numberOfLines={1}>{totalHeaderNotificationCount} mục</Text>
                 </View>
               </TouchableOpacity>
 
@@ -4231,7 +4303,7 @@ export default function DashboardScreen() {
                     <Text style={styles.pcTopDebtorName} numberOfLines={1}>
                       {idx + 1}. {c.name}
                     </Text>
-                    <Text style={styles.pcTopDebtorDebt}>{formatCurrency(c.debt)}</Text>
+                    <Text style={styles.pcTopDebtorDebt} numberOfLines={1}>{formatCurrency(c.debt)}</Text>
                   </TouchableOpacity>
                 ))}
             </ScrollView>
@@ -5011,15 +5083,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 20,
   },
-  // Thẻ khách hàng chứa cả thông tin nhấp và nút xóa bên trong
-  customerCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 10,
-    marginBottom: 6,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.card,
-  },
   // Nền đỏ nhạt pastel sang trọng cho khách nợ
   customerCardDebt: {
     backgroundColor: '#FEF2F2',
@@ -5030,67 +5093,24 @@ const styles = StyleSheet.create({
     backgroundColor: '#F0FDF4', // Nền xanh lá sáng tươi tắn (Green 50)
     borderColor: '#BBF7D0',     // Viền xanh lá sáng nổi bật hơn (Green 200)
   },
-  // Vùng thông tin khách hàng có thể click
-  customerCardClickable: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  actionMenuContainer: {
-    position: 'relative',
-    zIndex: 100,
-  },
-  threeDotsBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9', // Nền xám Slate 100 nhẹ nhàng
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  threeDotsText: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: COLORS.textSecondary,
-    lineHeight: 20,
-  },
   dropdownMenu: {
     position: 'absolute',
-    top: 36,
+    top: 34,
     right: 0,
     backgroundColor: COLORS.card,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    width: 110, // Khôi phục lại độ rộng cũ
+    width: 116,
     zIndex: 999,
     overflow: 'hidden',
     ...SHADOWS.card,
   },
-  // Nút xem chi tiết nợ của khách hàng
-  viewDebtBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: '#EFF6FF', // Nền xanh da trời nhẹ
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...SHADOWS.card,
-  },
-  viewDebtBtnText: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#0068FF', // Màu xanh Zalo
-  },
   // Nút ghi nợ mới trực tiếp từ trang chủ
   addDebtBtn: {
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingHorizontal: 9,
-    paddingHorizontal: 6,
-    borderRadius: 7,
+    borderRadius: 8,
     backgroundColor: '#FFF1F1', // Nền đỏ pastel nhạt
     borderWidth: 1,
     borderColor: '#FECACA', // Viền đỏ nhạt
@@ -5100,14 +5120,13 @@ const styles = StyleSheet.create({
   },
   addDebtBtnText: {
     fontSize: 12,
-    fontSize: 11.5,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.danger, // Màu đỏ ghi nợ thương hiệu
   },
   payBadDebtBtn: {
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingHorizontal: 9,
-    borderRadius: 7,
+    borderRadius: 8,
     backgroundColor: '#ECFDF5', // Nền xanh lá pastel nhạt
     borderWidth: 1,
     borderColor: '#A7F3D0', // Viền xanh lá nhạt
@@ -5122,16 +5141,16 @@ const styles = StyleSheet.create({
   },
   payBadDebtBtnText: {
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: '#059669', // Xanh lá đậm thương hiệu thu nợ
   },
   payBadDebtBtnTextDisabled: {
     color: '#64748B', // Chữ màu xám
   },
   deleteSupplierBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 7,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: 8,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
@@ -5141,7 +5160,7 @@ const styles = StyleSheet.create({
   },
   deleteSupplierBtnText: {
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: '#DC2626',
   },
   // Thẻ khách hàng chứa cả thông tin nhấp và nút xóa bên trong
@@ -5376,17 +5395,19 @@ const styles = StyleSheet.create({
   },
   empActionBtnSingle: {
     flex: 1,
+    minWidth: 0,
     height: 30,
     borderRadius: 6,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
   },
   empActionBtnTextSingle: {
     fontSize: 11,
     fontWeight: '600',
     textAlign: 'center',
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}),
   },
 
   // Khối lương nhân viên: tràn hết chiều ngang dưới tên (mobile-first)
@@ -5420,10 +5441,9 @@ const styles = StyleSheet.create({
   },
   // Nút xem chi tiết nợ của khách hàng
   viewDebtBtn: {
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingHorizontal: 9,
-    paddingHorizontal: 6,
-    borderRadius: 7,
+    borderRadius: 8,
     backgroundColor: '#EFF6FF', // Nền xanh da trời nhẹ
     borderWidth: 1,
     borderColor: '#BFDBFE',
@@ -5433,16 +5453,14 @@ const styles = StyleSheet.create({
   },
   viewDebtBtnText: {
     fontSize: 12,
-    fontSize: 11.5,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: '#0068FF', // Màu xanh Zalo
   },
   // Nút Xuất công nợ đặt trực tiếp trên thẻ khách hàng
   exportDebtBtn: {
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingHorizontal: 9,
-    paddingHorizontal: 6,
-    borderRadius: 7,
+    borderRadius: 8,
     backgroundColor: '#FFFFFF', // Màu trắng nổi bật trên nền thẻ pastel
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -5452,16 +5470,14 @@ const styles = StyleSheet.create({
   },
   exportDebtBtnText: {
     fontSize: 12,
-    fontSize: 11.5,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.primaryDark, // Màu xanh lá cây đậm thương hiệu
   },
   // Nút Trả hàng cho khách hàng
   returnGoodsBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    paddingHorizontal: 6,
-    borderRadius: 7,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: 8,
     backgroundColor: '#FFFBEB', // Nền hổ phách nhạt
     borderWidth: 1,
     borderColor: '#FDE68A',     // Viền hổ phách
@@ -5471,28 +5487,78 @@ const styles = StyleSheet.create({
   },
   returnGoodsBtnText: {
     fontSize: 12,
-    fontSize: 11.5,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: '#D97706', // Chữ màu hổ phách/cam
+  },
+  // Đồng bộ chiều cao & trải đều nút hành động trên thẻ mobile / tablet
+  actionsRowFullWidth: {
+    width: '100%',
+    flexWrap: 'nowrap',
+    justifyContent: 'space-between',
+  },
+  cardActionBtn: {
+    height: 32,
+    paddingVertical: 0,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
+  },
+  cardActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}),
+  },
+  cardActionBtnTextSmall: {
+    fontSize: 11,
+  },
+  mobileActionFlex: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 4,
+  },
+  mobileActionFlexWide: {
+    flex: 1.22,
+    minWidth: 0,
+    paddingHorizontal: 4,
+  },
+  mobileDeleteIconBtn: {
+    width: 34,
+    paddingHorizontal: 0,
+    flexShrink: 0,
   },
   actionMenuContainer: {
     position: 'relative',
     zIndex: 100,
+    flexShrink: 0,
   },
   threeDotsBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
+  },
+  cardThreeDotsBtn: {
+    width: 30,
+    height: 32,
+    borderRadius: 8,
+  },
+  pcThreeDotsBtn: {
+    width: 28,
+    height: 30,
+    borderRadius: 8,
   },
   threeDotsText: {
     fontSize: 16,
     fontWeight: 'bold',
     color: COLORS.textSecondary,
     lineHeight: 18,
-    marginTop: -4,
+    marginTop: -2,
   },
   dropdownItem: {
     paddingVertical: 12,
@@ -6959,9 +7025,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: 'bold',
   },
-  // ─── STYLES GIAO DIỆN 3 CỘT CHO PC (>= 1024px) ───
+  // ─── STYLES GIAO DIỆN ĐA TẦNG CHO TABLET & PC (>= 600px / >= 1024px) ───
+  contentWrapperTablet: {
+    maxWidth: 720,
+  },
   contentWrapperDesktop: {
-    maxWidth: 1440,
+    maxWidth: 1560,
   },
   desktopBodyLayout: {
     flex: 1,
@@ -6971,8 +7040,12 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     minHeight: 0,
   },
+  desktopBodyLayoutCompact: {
+    gap: 10,
+    paddingHorizontal: 10,
+  },
   desktopSidebarLeft: {
-    width: 220,
+    width: 212,
     flexGrow: 0,
     flexShrink: 0,
     backgroundColor: '#FFFFFF',
@@ -6981,13 +7054,20 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     padding: 10,
     marginBottom: 10,
+  },
+  desktopSidebarLeftCompact: {
+    width: 188,
+    padding: 8,
   },
   desktopMainCol: {
     flex: 1,
     minWidth: 0,
   },
+  desktopSectionMargin: {
+    marginHorizontal: 12,
+  },
   desktopSidebarRight: {
-    width: 290,
+    width: 268,
     flexGrow: 0,
     flexShrink: 0,
     backgroundColor: '#FFFFFF',
@@ -6996,6 +7076,10 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     padding: 10,
     marginBottom: 10,
+  },
+  desktopSidebarRightCompact: {
+    width: 236,
+    padding: 8,
   },
   desktopSidebarTitle: {
     fontSize: 11,
@@ -7015,12 +7099,15 @@ const styles = StyleSheet.create({
     borderColor: '#F1F5F9',
     marginBottom: 6,
     gap: 8,
+    ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
   },
   pcQuickActionIcon: {
     fontSize: 15,
+    flexShrink: 0,
   },
   pcQuickActionLabel: {
     flex: 1,
+    minWidth: 0,
     fontSize: 12.5,
     fontWeight: '600',
     color: '#1E293B',
@@ -7030,6 +7117,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 6,
     paddingVertical: 1,
+    flexShrink: 0,
   },
   pcQuickBadgeText: {
     color: '#FFFFFF',
@@ -7049,34 +7137,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F1F5F9',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    paddingHorizontal: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
     borderTopLeftRadius: 10,
     borderTopRightRadius: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 8,
+  },
+  pcTableHeaderCompact: {
+    paddingHorizontal: 8,
     gap: 6,
   },
   pcTableHeaderText: {
     fontSize: 11,
     fontWeight: '800',
     color: '#475569',
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}),
+  },
+  pcHeaderActionsBox: {
+    flexShrink: 0,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingRight: 4,
   },
   pcTableRow: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    paddingHorizontal: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderBottomWidth: 1,
     borderLeftWidth: 1,
     borderRightWidth: 1,
     borderColor: '#E2E8F0',
     position: 'relative',
     gap: 8,
+  },
+  pcTableRowCompact: {
+    paddingHorizontal: 8,
     gap: 6,
   },
   pcTableRowAlt: {
@@ -7084,19 +7183,21 @@ const styles = StyleSheet.create({
   },
   pcColStt: {
     width: 26,
-    width: 22,
     flexShrink: 0,
     fontSize: 12,
     fontWeight: '700',
     color: '#94A3B8',
+  },
+  pcColSttCompact: {
+    width: 22,
   },
   pcColCustomer: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minWidth: 160,
     minWidth: 115,
+    overflow: 'hidden',
   },
   pcAvatar: {
     width: 30,
@@ -7104,6 +7205,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   pcAvatarText: {
     fontSize: 13,
@@ -7121,30 +7223,58 @@ const styles = StyleSheet.create({
   pcColDebt: {
     width: 130,
     flexShrink: 0,
-    paddingRight: 8,
+    paddingRight: 6,
     alignItems: 'flex-end',
     justifyContent: 'center',
+  },
+  pcColDebtCompact: {
+    width: 118,
+    paddingRight: 4,
   },
   pcDebtAmount: {
     fontSize: 12.5,
     fontWeight: '800',
     color: '#DC2626',
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}),
   },
   pcColActions: {
-    width: 288,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 4,
+    gap: 6,
   },
   pcColSupplierActions: {
-    width: 345,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 4,
+    gap: 6,
+  },
+  pcColActionsCompact: {
+    gap: 5,
+  },
+  // Kiểu nút thao tác đồng nhất chiều cao & bo góc trên bảng PC
+  pcActionBtn: {
+    height: 30,
+    paddingVertical: 0,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    flexShrink: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...(Platform.OS === 'web' ? { cursor: 'pointer', userSelect: 'none' } : {}),
+  },
+  pcActionBtnCompact: {
+    paddingHorizontal: 7,
+  },
+  pcActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}),
+  },
+  pcActionBtnTextCompact: {
+    fontSize: 11.5,
   },
   pcStatCardGreen: {
     backgroundColor: '#ECFDF5',
@@ -7196,28 +7326,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
   },
   pcStatCardLabel: {
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
     color: '#334155',
   },
   pcStatCountOrange: {
+    flexShrink: 0,
     fontSize: 12,
     fontWeight: '800',
     color: '#EA580C',
   },
   pcStatCountPurple: {
+    flexShrink: 0,
     fontSize: 12,
     fontWeight: '800',
     color: '#7C3AED',
   },
   pcStatCountRed: {
+    flexShrink: 0,
     fontSize: 12,
     fontWeight: '800',
     color: '#DC2626',
   },
   pcStatCountBlue: {
+    flexShrink: 0,
     fontSize: 12,
     fontWeight: '800',
     color: '#2563EB',
@@ -7233,13 +7371,17 @@ const styles = StyleSheet.create({
   },
   pcTopDebtorName: {
     flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
     color: '#1E293B',
   },
   pcTopDebtorDebt: {
-    fontSize: 12,
+    flexShrink: 0,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#DC2626',
+    ...(Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}),
   },
 });

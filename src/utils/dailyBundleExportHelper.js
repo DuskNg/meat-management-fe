@@ -1477,6 +1477,31 @@ export const generateDuplicateDebtsImage = ({
  * - Tránh 100% việc trình duyệt mobile chặn tải nhiều file
  * - Khách hàng và kế toán chỉ cần 1 ảnh duy nhất để xem trọn vẹn 3 nội dung
  *
+// Lọc ghi chú hiển thị cho đơn nhập hàng NCC: loại bỏ tag kỹ thuật nội bộ và bỏ qua nếu chỉ có chữ mặc định "Nhập hàng"
+export const extractDisplaySupplierImportNote = (rawNote) => {
+  if (!rawNote || typeof rawNote !== 'string') return '';
+  const cleaned = rawNote
+    .replace(/\[Đã kiểm tra hợp lệ\]/gi, '')
+    .replace(/\[(?:offsetPaymentId|offsetSupplierPaymentId|offsetPairId|paymentId|autoDeductDate|autoDeductTxId):[^\]]+\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+
+  // Chuẩn hóa bỏ dấu và dấu câu ở đầu/cuối để nhận diện chính xác trường hợp chỉ có chữ "nhập hàng"
+  const normalized = cleaned
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/^[-–—:.,;!?\s]+|[-–—:.,;!?\s]+$/g, '')
+    .replace(/\s+/g, ' ');
+
+  if (!normalized || normalized === 'nhap hang') {
+    return '';
+  }
+  return cleaned;
+};
+
 /**
  * ── 4. TẠO ẢNH BÁO CÁO NHẬP HÀNG NHÀ CUNG CẤP TRONG NGÀY ──
  */
@@ -1510,8 +1535,12 @@ export const generateSupplierImportsImage = ({
 
   const preparedRows = txs.map((tx, idx) => {
     const items = Array.isArray(tx.items) ? tx.items : [];
+    const displayNote = extractDisplaySupplierImportNote(tx.note);
     const detailLines = [];
-    if (items.length > 0) {
+    const hasItems = items.length > 0;
+
+    if (hasItems) {
+      tempCtx.font = '13px Arial, sans-serif';
       items.forEach((it) => {
         const name = it.productName || it.rawName || it.name || 'Thịt';
         const qty = it.quantity != null && it.quantity !== '' ? `${it.quantity} ${it.unit || 'kg'}` : '';
@@ -1521,20 +1550,34 @@ export const generateSupplierImportsImage = ({
           ? `• ${name}: ${qty} × ${price} = ${amt}`
           : `• ${name}${amt ? `: ${amt}` : ''}`;
         const wrapped = wrapText(tempCtx, line, colDetail - 20);
-        detailLines.push(...(wrapped.length > 0 ? wrapped : [line]));
+        const linesToAdd = wrapped.length > 0 ? wrapped : [line];
+        linesToAdd.forEach((ln) => detailLines.push({ text: ln, isNote: false }));
       });
+
+      // Chỉ thêm dòng ghi chú riêng nếu đơn có text ghi chú thực sự (khác mặc định "Nhập hàng")
+      if (displayNote) {
+        tempCtx.font = 'italic 12.5px Arial, sans-serif';
+        const noteFullText = `Ghi chú: ${displayNote}`;
+        const wrappedNote = wrapText(tempCtx, noteFullText, colDetail - 20);
+        const noteLinesToAdd = wrappedNote.length > 0 ? wrappedNote : [noteFullText];
+        noteLinesToAdd.forEach((ln) => detailLines.push({ text: ln, isNote: true }));
+      }
     } else {
-      const fallbackText = (tx.note || '').trim() || 'Nhập hàng nhà cung cấp';
+      tempCtx.font = '13px Arial, sans-serif';
+      const fallbackText = displayNote || 'Nhập hàng nhà cung cấp';
       const wrapped = wrapText(tempCtx, fallbackText, colDetail - 20);
-      detailLines.push(...(wrapped.length > 0 ? wrapped : [fallbackText]));
+      const linesToAdd = wrapped.length > 0 ? wrapped : [fallbackText];
+      linesToAdd.forEach((ln) => detailLines.push({ text: ln, isNote: false }));
     }
 
-    const rowHeight = Math.max(46, 20 + detailLines.length * 19);
+    const hasNoteLine = hasItems && Boolean(displayNote);
+    const rowHeight = Math.max(46, 20 + detailLines.length * 19 + (hasNoteLine ? 4 : 0));
     return {
       stt: idx + 1,
       supplierName: tx.supplierName || 'Nhà cung cấp',
       totalAmount: parseFloat(tx.totalAmount) || 0,
       detailLines,
+      hasItems,
       rowHeight,
     };
   });
@@ -1673,10 +1716,23 @@ export const generateSupplierImportsImage = ({
         ctx.fillText(ln, paddingX + colStt + 10, curY + 22 + lIdx * 18);
       });
 
-      ctx.fillStyle = '#334155';
-      ctx.font = '13px Arial, sans-serif';
-      r.detailLines.forEach((ln, lIdx) => {
-        ctx.fillText(ln, paddingX + colStt + colSupplier + 10, curY + 22 + lIdx * 19);
+      // Vẽ chi tiết từng mặt hàng và dòng ghi chú (nếu có ghi chú khác mặc định "Nhập hàng")
+      let detailLineY = 22;
+      let hasAppliedNoteGap = false;
+      r.detailLines.forEach((entry) => {
+        if (entry.isNote) {
+          if (!hasAppliedNoteGap && r.hasItems) {
+            detailLineY += 4;
+            hasAppliedNoteGap = true;
+          }
+          ctx.fillStyle = '#B45309';
+          ctx.font = 'italic 12.5px Arial, sans-serif';
+        } else {
+          ctx.fillStyle = '#334155';
+          ctx.font = '13px Arial, sans-serif';
+        }
+        ctx.fillText(entry.text, paddingX + colStt + colSupplier + 10, curY + detailLineY);
+        detailLineY += 19;
       });
 
       ctx.fillStyle = '#DC2626';

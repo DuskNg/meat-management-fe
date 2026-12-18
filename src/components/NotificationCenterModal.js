@@ -1,5 +1,5 @@
 // meat-management-fe/src/components/NotificationCenterModal.js
-import React, { useState, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useRef, forwardRef, useImperativeHandle } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,6 +8,8 @@ import {
   ScrollView,
 } from 'react-native';
 import SmoothModal from './SmoothModal';
+import InvoiceImageViewerModal from './InvoiceImageViewerModal';
+import { showGlobalToast } from '../store/toastStore';
 
 const formatCurrency = (val) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
@@ -52,6 +54,7 @@ const NotificationCenterModal = forwardRef(({
   const [visible, setVisible] = useState(false);
   const [markingId, setMarkingId] = useState(null);
   const [confirmingAnomalyId, setConfirmingAnomalyId] = useState(null);
+  const imageViewerRef = useRef(null);
 
   useImperativeHandle(ref, () => ({
     open: () => setVisible(true),
@@ -79,7 +82,8 @@ const NotificationCenterModal = forwardRef(({
   const hasAny = hasScheduled || hasDelivery || hasUnsignedDebts || hasSupplierAnomalies || hasTodayPayments || hasSalaryReminder || hasPeriodic;
 
   return (
-    <SmoothModal visible={visible} onClose={() => setVisible(false)} zIndex={88000}>
+    <>
+      <SmoothModal visible={visible} onClose={() => setVisible(false)} zIndex={88000}>
       <View style={styles.modalView}>
         {/* Header Bottom-Sheet */}
         <View style={styles.header}>
@@ -176,53 +180,79 @@ const NotificationCenterModal = forwardRef(({
               <View style={styles.unsignedTableBox}>
                 {/* Header bảng cô đọng */}
                 <View style={styles.unsignedTableHeader}>
-                  <Text style={[styles.unsignedHeadText, { flex: 1.8 }]}>Nhà hàng</Text>
-                  <Text style={[styles.unsignedHeadText, { width: 46, textAlign: 'center' }]}>Ngày</Text>
-                  <Text style={[styles.unsignedHeadText, { width: 82, textAlign: 'right' }]}>Số tiền</Text>
-                  <Text style={[styles.unsignedHeadText, { width: 70, textAlign: 'right' }]}>Thao tác</Text>
+                  <Text style={[styles.unsignedHeadText, { flex: 1.7 }]}>Nhà hàng</Text>
+                  <Text style={[styles.unsignedHeadText, { width: 42, textAlign: 'center' }]}>Ngày</Text>
+                  <Text style={[styles.unsignedHeadText, { width: 76, textAlign: 'right' }]}>Số tiền</Text>
+                  <Text style={[styles.unsignedHeadText, { width: 124, textAlign: 'right' }]}>Thao tác</Text>
                 </View>
 
-                {unsignedItems.map((tx, idx) => (
-                  <View
-                    key={tx.id}
-                    style={[
-                      styles.unsignedTableRow,
-                      idx % 2 === 1 && styles.unsignedTableRowAlt,
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={{ flex: 1.8, paddingRight: 4 }}
-                      onPress={() => closeAndRun(() => onOpenUnsignedCustomer?.(tx.customerId, tx.customerName))}
-                      activeOpacity={0.7}
+                {unsignedItems.map((tx, idx) => {
+                  const txInvoices = Array.isArray(tx.invoices) ? tx.invoices.filter((inv) => Boolean(inv?.imageUrl)) : [];
+                  const hasImg = txInvoices.length > 0;
+                  return (
+                    <View
+                      key={tx.id}
+                      style={[
+                        styles.unsignedTableRow,
+                        idx % 2 === 1 && styles.unsignedTableRowAlt,
+                      ]}
                     >
-                      <Text style={styles.unsignedCustName} numberOfLines={1}>
-                        {tx.customerName}
-                      </Text>
-                    </TouchableOpacity>
-                    <Text style={styles.unsignedDateText}>{formatShortDateVN(tx.date)}</Text>
-                    <Text style={styles.unsignedAmtText} numberOfLines={1}>
-                      {new Intl.NumberFormat('vi-VN').format(tx.totalAmount || 0)}
-                    </Text>
-                    <View style={styles.unsignedActionsCell}>
                       <TouchableOpacity
-                        style={[styles.btnMarkSigned, markingId === tx.id && { opacity: 0.5 }]}
-                        disabled={markingId === tx.id}
-                        onPress={async () => {
-                          if (typeof onMarkTransactionSigned !== 'function') return;
-                          setMarkingId(tx.id);
-                          try {
-                            await onMarkTransactionSigned(tx.id);
-                          } finally {
-                            setMarkingId(null);
-                          }
-                        }}
-                        activeOpacity={0.75}
+                        style={{ flex: 1.7, paddingRight: 4 }}
+                        onPress={() => closeAndRun(() => onOpenUnsignedCustomer?.(tx.customerId, tx.customerName))}
+                        activeOpacity={0.7}
                       >
-                        <Text style={styles.btnMarkSignedText}>✓ Đã ký</Text>
+                        <Text style={styles.unsignedCustName} numberOfLines={1}>
+                          {tx.customerName}
+                        </Text>
                       </TouchableOpacity>
+                      <Text style={styles.unsignedDateText}>{formatShortDateVN(tx.date)}</Text>
+                      <Text style={styles.unsignedAmtText} numberOfLines={1}>
+                        {new Intl.NumberFormat('vi-VN').format(tx.totalAmount || 0)}
+                      </Text>
+                      <View style={styles.unsignedActionsCell}>
+                        {/* Nút Xem ảnh hóa đơn để kiểm tra chữ ký nhận ngay tại chỗ */}
+                        <TouchableOpacity
+                          style={[styles.btnViewUnsignedImg, !hasImg && styles.btnViewUnsignedImgDisabled]}
+                          onPress={() => {
+                            if (!hasImg) {
+                              showGlobalToast('Đơn này chưa có ảnh hóa đơn đính kèm.', 'info');
+                              return;
+                            }
+                            imageViewerRef.current?.open({
+                              images: txInvoices,
+                              initialIndex: 0,
+                              title: `Hóa đơn - ${tx.customerName}`,
+                              subtitle: `Ngày ${formatShortDateVN(tx.date)} • ${formatCurrency(tx.totalAmount || 0)}`,
+                            });
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={[styles.btnViewUnsignedImgText, !hasImg && styles.btnViewUnsignedImgTextDisabled]}>
+                            🖼️ Ảnh{txInvoices.length > 1 ? ` (${txInvoices.length})` : ''}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.btnMarkSigned, markingId === tx.id && { opacity: 0.5 }]}
+                          disabled={markingId === tx.id}
+                          onPress={async () => {
+                            if (typeof onMarkTransactionSigned !== 'function') return;
+                            setMarkingId(tx.id);
+                            try {
+                              await onMarkTransactionSigned(tx.id);
+                            } finally {
+                              setMarkingId(null);
+                            }
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.btnMarkSignedText}>✓ Đã ký</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  );
+                })}
               </View>
             </View>
           )}
@@ -440,6 +470,10 @@ const NotificationCenterModal = forwardRef(({
         </TouchableOpacity>
       </View>
     </SmoothModal>
+
+      {/* Modal xem phóng to ảnh hóa đơn đặt độc lập bên ngoài SmoothModal cha để luôn nổi ở tầng cao nhất */}
+      <InvoiceImageViewerModal ref={imageViewerRef} />
+    </>
   );
 });
 
@@ -556,22 +590,45 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   unsignedDateText: {
-    width: 46,
+    width: 42,
     textAlign: 'center',
     fontSize: 12,
     fontWeight: '600',
     color: '#64748B',
   },
   unsignedAmtText: {
-    width: 82,
+    width: 76,
     textAlign: 'right',
     fontSize: 12,
     fontWeight: '700',
     color: '#BE123C',
   },
   unsignedActionsCell: {
-    width: 70,
-    alignItems: 'flex-end',
+    width: 124,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 5,
+  },
+  btnViewUnsignedImg: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  btnViewUnsignedImgDisabled: {
+    backgroundColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
+  },
+  btnViewUnsignedImgText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0284C7',
+  },
+  btnViewUnsignedImgTextDisabled: {
+    color: '#94A3B8',
   },
   btnMarkSigned: {
     backgroundColor: '#DCFCE7',

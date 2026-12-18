@@ -877,6 +877,7 @@ export default function PortalScreen() {
   };
 
   // Chuẩn hóa dữ liệu bảng kê theo ngày giống hệt giao diện xuất ảnh
+  const isSupplierPortal = portalData?.type === 'supplier' || portalInfo?.type === 'supplier';
   const branchList = portalData?.branches || portalInfo?.customers || [];
   const invoiceData = useMemo(() => {
     const custDebt = portalData?.summary?.totalDebt ?? portalData?.summary?.debt ?? null;
@@ -891,9 +892,10 @@ export default function PortalScreen() {
       branchList,
       custDebt,
       shouldRoundCustomer,
-      shouldAdd5PercentCustomer
+      shouldAdd5PercentCustomer,
+      isSupplierPortal
     );
-  }, [portalData?.transactions, portalData?.payments, portalData?.summary, portalData?.currentCustomer?.roundQty1Decimal, portalData?.currentCustomer?.addExtra5Percent, fromDate, toDate, sortOrder, branchList]);
+  }, [portalData?.transactions, portalData?.payments, portalData?.summary, portalData?.currentCustomer?.roundQty1Decimal, portalData?.currentCustomer?.addExtra5Percent, fromDate, toDate, sortOrder, branchList, isSupplierPortal]);
 
   // Danh sách các ngày chưa có công nợ hoặc thông báo đầy đủ công nợ trong khoảng thời gian đã lọc
   const emptyDaysInfo = useMemo(() => {
@@ -2202,7 +2204,10 @@ export default function PortalScreen() {
       toDate,
       sortOrder,
       allBranches,
-      portalData?.summary?.totalDebt ?? portalData?.summary?.debt ?? null
+      portalData?.summary?.totalDebt ?? portalData?.summary?.debt ?? null,
+      false,
+      false,
+      isSupplierPortal
     );
     const chainName = portalInfo?.name || 'ChuoiNhaHang';
     exportPortalDataToExcel(chainInvoiceData, chainName, portalInfo?.phone || '', true);

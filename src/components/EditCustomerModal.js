@@ -215,7 +215,7 @@ const EditCustomerModal = forwardRef(({ onRefresh }, ref) => {
                   Tự động trừ đơn cũ khi thêm đơn mới
                 </Text>
                 <Text style={styles.optionToggleDesc}>
-                  Dành cho khách cộng dồn đơn cũ vào hóa đơn hôm sau: khi tạo đơn mới sẽ tự tạo phiếu trừ đúng tiền của 1 đơn gần nhất thuộc ngày trước (không trừ đơn cùng ngày).
+                  Dành cho khách cộng dồn đơn cũ vào hóa đơn hôm sau: khi tạo đơn mới sẽ tự tạo phiếu trừ tổng tiền toàn bộ các đơn của ngày gần nhất trước đó (không trừ đơn cùng ngày).
                 </Text>
               </View>
             </TouchableOpacity>

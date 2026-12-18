@@ -193,7 +193,8 @@ const buildInvoiceRows = (
   branchList = [],
   currentCustomerTotalDebt = null,
   roundQty1Decimal = false,
-  addExtra5Percent = false
+  addExtra5Percent = false,
+  isSupplierPortal = false
 ) => {
   const fromD = parseDDMMYYYY(fromDateStr, false);
   const toD = parseDDMMYYYY(toDateStr, true);
@@ -335,18 +336,38 @@ const buildInvoiceRows = (
     } else {
       const amt = Number(tx.totalAmount) || 0;
       allDayMap[dateKey].meatSum += amt;
-      const noteName = tx.note ? tx.note.toUpperCase() : 'GIAO HÀNG';
-      const isQuick = noteName === 'TIỀN HÀNG' || noteName.startsWith('TIỀN') || tx.note === 'Ghi nợ nhanh';
-      allDayMap[dateKey].entries.push({
-        type: 'DELIVERY',
-        isQuick,
-        name: isQuick ? 'TIỀN HÀNG' : noteName,
-        quantity: null,
-        unit: 'kg',
-        price: null,
-        amount: amt,
-        customerName: tx.customerName,
-      });
+      // Portal Nhà cung cấp: hiển thị thống nhất toàn bộ dòng trong bảng là "TIỀN HÀNG"
+      if (isSupplierPortal) {
+        allDayMap[dateKey].entries.push({
+          type: 'DELIVERY',
+          isQuick: true,
+          name: 'TIỀN HÀNG',
+          quantity: null,
+          unit: 'kg',
+          price: null,
+          amount: amt,
+          customerName: tx.customerName,
+        });
+      } else {
+        // Loại bỏ thẻ kỹ thuật nội bộ (ví dụ: [Đã kiểm tra hợp lệ]) để không hiển thị ra bảng công nợ
+        const cleanedNote = String(tx.note || '')
+          .replace(/\[Đã kiểm tra hợp lệ\]/gi, '')
+          .replace(/\[(?:offsetPaymentId|offsetSupplierPaymentId|offsetPairId|paymentId|autoDeductDate|autoDeductTxId):[^\]]+\]/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const noteName = cleanedNote ? cleanedNote.toUpperCase() : 'GIAO HÀNG';
+        const isQuick = noteName === 'TIỀN HÀNG' || noteName.startsWith('TIỀN') || cleanedNote === 'Ghi nợ nhanh';
+        allDayMap[dateKey].entries.push({
+          type: 'DELIVERY',
+          isQuick,
+          name: isQuick ? 'TIỀN HÀNG' : noteName,
+          quantity: null,
+          unit: 'kg',
+          price: null,
+          amount: amt,
+          customerName: tx.customerName,
+        });
+      }
     }
   });
 
@@ -788,7 +809,8 @@ const buildInvoiceRows = (
     // Trường hợp tiền trả trong kỳ này bị mang đi bù cho tháng cũ (Ví dụ T9: khách trả 280tr ở T9, đã bù 170tr cho T8)
     const outItems = transferredOutList.map(([month, amt]) => `${formatCurrency(amt)} cho ${month}`);
     const sameLabel = currentPeriodMonthLabel ? ` ở ${currentPeriodMonthLabel}` : ' trong kỳ';
-    paidBreakdownNote = `(khách trả ${formatCurrency(totalCashPaidInPeriodRaw)}${sameLabel}, đã bù ${formatJoinList(outItems)})`;
+    const payerPrefix = isSupplierPortal ? 'đã trả' : 'khách trả';
+    paidBreakdownNote = `(${payerPrefix} ${formatCurrency(totalCashPaidInPeriodRaw)}${sameLabel}, đã bù ${formatJoinList(outItems)})`;
   }
 
   // Tính phần tiền khách thanh toán THỪA trong kỳ (chưa phân bổ hết vào các ngày nợ) để hiển thị đầy đủ trên Portal & Ảnh xuất
