@@ -68,14 +68,24 @@ const commonReactNativeComponents = [
 
 const criticalIdentifiers = [...commonReactHooks, ...commonReactNativeComponents];
 
-const standardGlobals = new Set([
-  'console', 'window', 'document', 'Math', 'Date', 'JSON', 'parseInt', 'parseFloat',
-  'isNaN', 'isFinite', 'undefined', 'NaN', 'Infinity', 'Intl', 'Object', 'Array',
-  'String', 'Number', 'Boolean', 'Set', 'Map', 'Promise', 'RegExp', 'Error',
-  'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame',
-  'cancelAnimationFrame', 'localStorage', 'sessionStorage', 'alert', 'confirm',
-  'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI', 'navigator',
-  'FormData', 'Blob', 'File', 'URL', 'URLSearchParams', 'fetch', 'Headers', 'Request', 'Response'
+// Tên toàn cục hợp lệ (không cần khai báo): có sẵn của JS/Node + trình duyệt + React Native.
+// Gặp tên toàn cục thật mà bị báo nhầm → thêm vào danh sách này, KHÔNG tắt luật.
+const knownGlobals = new Set([
+  ...Object.getOwnPropertyNames(globalThis),
+  // Trình duyệt
+  'window', 'document', 'navigator', 'location', 'history', 'screen', 'localStorage', 'sessionStorage',
+  'alert', 'confirm', 'prompt', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback',
+  'cancelIdleCallback', 'getComputedStyle', 'matchMedia', 'FileReader', 'Image', 'Audio', 'Option',
+  'HTMLElement', 'HTMLCanvasElement', 'HTMLImageElement', 'HTMLVideoElement', 'HTMLInputElement',
+  'Element', 'Node', 'NodeList', 'MutationObserver', 'IntersectionObserver', 'ResizeObserver',
+  'KeyboardEvent', 'MouseEvent', 'TouchEvent', 'PointerEvent', 'ClipboardItem', 'XMLHttpRequest',
+  'indexedDB', 'caches', 'DOMParser', 'XMLSerializer', 'MediaRecorder', 'OffscreenCanvas',
+  'createImageBitmap', 'ImageData', 'Path2D', 'Notification', 'ServiceWorker', 'innerWidth',
+  'innerHeight', 'devicePixelRatio', 'self', 'open', 'close', 'print', 'scrollTo', 'getSelection',
+  'CanvasRenderingContext2D', 'DOMException', 'FontFace', 'visualViewport', 'origin', 'isSecureContext',
+  // React Native / Metro / CommonJS
+  '__DEV__', 'HermesInternal', 'ErrorUtils', 'require', 'module', 'exports', '__dirname', '__filename',
+  'arguments',
 ]);
 
 let errors = 0;
@@ -99,18 +109,16 @@ allFiles.forEach((f) => {
           }
         }
       },
-      JSXExpressionContainer(p) {
-        p.traverse({
-          Identifier(idPath) {
-            if (idPath.isReferencedIdentifier()) {
-              const name = idPath.node.name;
-              if (!standardGlobals.has(name) && !idPath.scope.hasBinding(name)) {
-                console.error(`❌ [LỖI BIẾN CHƯA KHAI BÁO TRONG JSX]: ${name} tại file ${path.relative(rootDir, f)} (Dòng ${idPath.node.loc?.start?.line})`);
-                errors++;
-              }
-            }
-          }
-        });
+      // Bắt MỌI tên (hàm/biến/component) được dùng mà không khai báo/import ở bất kỳ đâu trong file
+      // (không chỉ trong JSX). Ví dụ lỗi đã lọt: hàm bị biến thành chú thích nên "không tồn tại" (18/12/2026).
+      ReferencedIdentifier(p) {
+        const name = p.node.name;
+        if (criticalIdentifiers.includes(name)) return; // đã báo riêng ở trên
+        if (p.isJSXIdentifier() && /^[a-z]/.test(name)) return; // thẻ HTML thường (<div>, <img>...)
+        if (p.scope.hasBinding(name) || knownGlobals.has(name)) return;
+        if (p.parentPath.isUnaryExpression({ operator: 'typeof' })) return; // typeof X luôn an toàn
+        console.error(`❌ [LỖI GỌI HÀM/BIẾN CHƯA KHAI BÁO]: ${name} tại file ${path.relative(rootDir, f)} (Dòng ${p.node.loc?.start?.line})`);
+        errors++;
       },
       JSXIdentifier(p) {
         if (commonReactNativeComponents.includes(p.node.name)) {

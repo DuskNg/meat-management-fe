@@ -5056,7 +5056,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
               const suggestionLine = checkData.suggestedSupplier
                 ? `\n\n👉 Gợi ý: Đơn này giống thói quen của NCC "${checkData.suggestedSupplier.supplierName}" (${checkData.suggestedSupplier.reason}).`
                 : '';
-              popupRef.current?.show({
+              popupModalRef.current?.show({
                 type: 'confirm',
                 title: '⚠️ CẢNH BÁO BẤT THƯỜNG NCC',
                 message: `Phát hiện dấu hiệu nghi ngờ khi duyệt đơn vào NCC "${card.supplier.name}":\n\n${warningBullets}${suggestionLine}`,

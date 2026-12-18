@@ -2956,13 +2956,6 @@ export default function DashboardScreen() {
       return matchItemSearch(emp, search, ['name', 'phone', 'role', 'note']);
     });
 
-    // Thay đổi ngày chấm công
-    const adjustAttendanceDate = (days) => {
-      const current = new Date(attendanceDate);
-      current.setDate(current.getDate() + days);
-      setAttendanceDate(current.toISOString().split('T')[0]);
-    };
-
     // Thay đổi tháng tính lương
     const adjustSalaryMonth = (months) => {
       const parts = salaryMonth.split('/');

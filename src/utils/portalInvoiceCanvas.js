@@ -924,10 +924,12 @@ const buildInvoiceRows = (
   rawPaidList.forEach((item) => {
     const cleanNote = cleanDisplayNote(item.note || '');
     // Nhận diện khóa nhóm đợt:
-    // 1) Dạng cũ có hậu tố " - Thanh toán nợ X ngày (...)" -> gom chung theo hậu tố đợt
-    // 2) Dạng chuẩn mới "Thanh toán nợ ngày DD/MM/YYYY" -> gom theo cùng ngày thanh toán (displayDate)
-    // 3) Thanh toán gộp lẻ bình thường -> giữ riêng 1 dòng
+    // 1) Dạng "Thu nợ gộp nhóm [Tên nhóm] - ..." -> gom các khoản chia tỷ lệ theo cơ sở về đúng 1 dòng tổng (không tách nhầm thành "2 ngày")
+    // 2) Dạng cũ có hậu tố " - Thanh toán nợ X ngày (...)" -> gom chung theo hậu tố đợt
+    // 3) Dạng chuẩn mới "Thanh toán nợ ngày DD/MM/YYYY" -> gom theo cùng ngày thanh toán (displayDate)
+    // 4) Thanh toán gộp lẻ bình thường -> giữ riêng 1 dòng
     const batchSplitIdx = cleanNote.indexOf(' - ');
+    const isGroupCollectionNote = /^Thu nợ gộp nhóm\b/i.test(cleanNote);
     const isPerDayBatchNote = /^Thanh toán (?:nợ\s+)?ngày \d{1,2}\/\d{1,2}\/\d{4}$/i.test(cleanNote);
     let groupKey = `SINGLE__${item.id}`;
     if (batchSplitIdx !== -1) {
@@ -942,11 +944,15 @@ const buildInvoiceRows = (
         paidAt: item.paidAt,
         displayDate: item.displayDate,
         amount: 0,
+        isGroupCollection: false,
         subItems: [],
       });
     }
     const grp = groupedPaidMap.get(groupKey);
     grp.amount += item.amount;
+    if (isGroupCollectionNote) {
+      grp.isGroupCollection = true;
+    }
     if (item.paidAt && (!grp.paidAt || new Date(item.paidAt).getTime() > new Date(grp.paidAt).getTime())) {
       grp.paidAt = item.paidAt;
       grp.displayDate = item.displayDate;
@@ -962,6 +968,16 @@ const buildInvoiceRows = (
 
   const paidDetails = Array.from(groupedPaidMap.values())
     .map((grp) => {
+      // Đợt "Thu nợ gộp nhóm" thực chất là 1 lần chuyển khoản tổng chia tỷ lệ cho nhiều cơ sở
+      // -> hiển thị gọn đúng 1 dòng theo ngày thanh toán, không gắn nhãn giả "01/10 – 21/10 (2 ngày)" hay hiện số lẻ nội bộ
+      if (grp.isGroupCollection) {
+        return {
+          ...grp,
+          label: grp.displayDate,
+          subItems: [],
+        };
+      }
+
       // Sắp xếp các ngày con tăng dần để tạo nhãn khoảng ngày (ví dụ: 01/11 – 12/11 (10 ngày))
       const sortedSubs = [...grp.subItems].sort((a, b) => a.sortTime - b.sortTime);
       let label = grp.displayDate;

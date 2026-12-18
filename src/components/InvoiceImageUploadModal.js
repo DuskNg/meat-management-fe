@@ -474,6 +474,11 @@ const InvoiceImageUploadModal = forwardRef(({ onRefresh, onSuccess, popupModalRe
         const img = document.createElement('img');
         img.onload = () => {
           try {
+            // Khôi phục 3 dòng bị xóa nhầm ở commit 7d69a56 (11/10/2026) — thiếu chúng nên nén ảnh luôn lỗi và tải ảnh gốc
+            const maxDim = 1200;
+            const origW = img.naturalWidth || img.width;
+            const origH = img.naturalHeight || img.height;
+
             // Cắt nhẹ 5% viền ngoài mỗi cạnh để ảnh tự động zoom to hơn chút, dễ nhìn
             const CROP_RATIO = 0.05;
             const sx = Math.round(origW * CROP_RATIO);

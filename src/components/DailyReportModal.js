@@ -1540,8 +1540,8 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
       downloadOrShareImage({
         imageUri: dataUrl,
         fileName: `${reportFilename}.png`,
-        title: csvReportTitle || 'Báo cáo công nợ',
-        text: csvReportSubTitle || '',
+        title: reportTitle || 'Báo cáo công nợ',
+        text: reportSubTitle || '',
       });
     } catch (err) {
       console.error('[EXPORT IMAGE ERROR]', err);

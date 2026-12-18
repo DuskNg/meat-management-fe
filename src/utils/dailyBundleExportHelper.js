@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { downloadOrShareMultipleImages, isMobileDevice } from './imageShareHelper';
 import { showGlobalToast } from '../store/toastStore';
 import { isReturnPayment, parseReturnItems } from './debtAllocationHelper';
+import { cleanDisplayNote } from './cleanNote';
 
 // Định dạng hiển thị tiền VNĐ
 const formatCurrency = (amount) => {
@@ -2208,6 +2209,8 @@ export const exportDailyReportBundle = async ({
     let finalCustomers = customers;
     let supplierDailyData = { transactions: [], payments: [] };
     let unsignedDebtsItems = [];
+    // Ghi lại phần dữ liệu tải lỗi để báo cho người dùng — tránh ảnh vẽ ra "trống" mà trông như số liệu thật
+    const loadFailures = [];
 
     let allHistoryTransactions = Array.isArray(finalTransactions) ? finalTransactions : null;
     const hasPastDaysInPassedTx = Array.isArray(finalTransactions) && finalTransactions.some((t) => {
@@ -2221,10 +2224,13 @@ export const exportDailyReportBundle = async ({
         .then((res) => {
           if (res.data?.success && res.data?.data) {
             supplierDailyData = res.data.data;
+          } else {
+            loadFailures.push('nhập hàng nhà cung cấp');
           }
         })
         .catch((err) => {
           console.warn('Lỗi tải nhập hàng NCC trong ngày:', err);
+          loadFailures.push('nhập hàng nhà cung cấp');
         })
     );
     promises.push(
@@ -2236,6 +2242,7 @@ export const exportDailyReportBundle = async ({
         })
         .catch((err) => {
           console.warn('Lỗi tải danh sách công nợ chưa ký nhận:', err);
+          loadFailures.push('đơn chưa ký nhận');
         })
     );
     if (!finalTransactions || !hasPastDaysInPassedTx) {
@@ -2249,6 +2256,7 @@ export const exportDailyReportBundle = async ({
           })
           .catch((err) => {
             console.warn('Lỗi tải lịch sử giao dịch:', err);
+            loadFailures.push('đơn nợ');
             if (!finalTransactions) finalTransactions = [];
             if (!allHistoryTransactions) allHistoryTransactions = finalTransactions;
           })
@@ -2262,6 +2270,7 @@ export const exportDailyReportBundle = async ({
           })
           .catch((err) => {
             console.warn('Lỗi tải thanh toán trong ngày:', err);
+            loadFailures.push('thu tiền trong ngày');
             finalPayments = [];
           })
       );
@@ -2274,6 +2283,7 @@ export const exportDailyReportBundle = async ({
           })
           .catch((err) => {
             console.warn('Lỗi tải danh sách khách hàng:', err);
+            loadFailures.push('danh sách khách hàng');
             finalCustomers = [];
           })
       );
@@ -2419,6 +2429,26 @@ export const exportDailyReportBundle = async ({
     if (itemsToExport.length === 0 && !combinedImg) {
       showGlobalToast('Không thể tạo hình ảnh báo cáo (dữ liệu trống hoặc thiết bị không hỗ trợ).', 'warning');
       return { success: false, count: 0 };
+    }
+
+    // Báo rõ cho người dùng khi có ảnh không tạo được hoặc dữ liệu tải lỗi (trước đây chỉ ghi console → mất ảnh mà không ai biết)
+    const isValidImg = (img) => typeof img === 'string' && img.length > 50 && !img.startsWith('data:,');
+    // Ảnh 1 được phép rỗng khi trong ngày không có đơn/thu tiền nào → chỉ coi là lỗi nếu ngày đó có dữ liệu
+    const dayHasData =
+      finalTransactions.some((t) => toDateKey(t?.date) === dateStr) ||
+      finalPayments.some((p) => toDateKey(p?.paidAt || p?.createdAt) === dateStr);
+    const failedImages = [
+      { img: img1, name: '1. Công nợ ngày', required: dayHasData },
+      { img: img2, name: '2. Khách chưa lên đơn', required: true },
+      { img: img3, name: '3. Đơn nợ trùng', required: true },
+      { img: img4, name: '4. Nhập hàng nhà cung cấp', required: true },
+      { img: img5, name: '5. Chưa có ký nhận', required: true },
+    ].filter((it) => it.required && !isValidImg(it.img)).map((it) => it.name);
+    if (failedImages.length > 0 || loadFailures.length > 0) {
+      const parts = [];
+      if (failedImages.length > 0) parts.push(`Không tạo được ảnh: ${failedImages.join(', ')}`);
+      if (loadFailures.length > 0) parts.push(`Không tải được dữ liệu: ${[...new Set(loadFailures)].join(', ')} (ảnh liên quan có thể thiếu số liệu)`);
+      showGlobalToast(`⚠️ ${parts.join('. ')}. Hãy thử lại hoặc báo để kiểm tra.`, 'warning');
     }
 
     // Nếu chỉ yêu cầu sinh ảnh để hiển thị trên Modal xem trước:
