@@ -1476,7 +1476,8 @@ export const generateDuplicateDebtsImage = ({
  * - Tránh 100% bug Zalo gửi nhiều ảnh bị trùng nhau
  * - Tránh 100% việc trình duyệt mobile chặn tải nhiều file
  * - Khách hàng và kế toán chỉ cần 1 ảnh duy nhất để xem trọn vẹn 3 nội dung
- *
+ */
+
 // Lọc ghi chú hiển thị cho đơn nhập hàng NCC: loại bỏ tag kỹ thuật nội bộ và bỏ qua nếu chỉ có chữ mặc định "Nhập hàng"
 export const extractDisplaySupplierImportNote = (rawNote) => {
   if (!rawNote || typeof rawNote !== 'string') return '';
