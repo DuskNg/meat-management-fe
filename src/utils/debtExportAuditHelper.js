@@ -29,10 +29,30 @@ export const isQuantityDuplicate = (qty1, qty2) => {
 };
 
 /**
+ * Kiểm tra xem một dòng hàng có phải là đơn nợ nhanh ("Tiền hàng") hay không.
+ */
+const isQuickDebtEntry = (name, note = '') => {
+  const cleanName = (name || '').trim().toUpperCase();
+  return cleanName === 'TIỀN HÀNG' || cleanName.startsWith('TIỀN') || note === 'Ghi nợ nhanh';
+};
+
+/**
+ * Định dạng chuỗi giá trị của nhóm nghi trùng (kg cho thịt chi tiết, đ cho đơn nợ nhanh Tiền hàng).
+ */
+const formatDuplicateGroupValues = (g) => {
+  if (g?.isQuickDebt || normalizeMeatName(g?.productName) === 'tiền hàng') {
+    const vals = Array.isArray(g.amounts) && g.amounts.length > 0 ? g.amounts : (g.quantities || []);
+    return vals.map((v) => `${Math.round(Number(v) || 0).toLocaleString('vi-VN')}đ`).join(' và ');
+  }
+  return (g?.quantities || []).map((q) => `${q}kg`).join(' và ');
+};
+
+/**
  * 1. Kiểm tra các mục giao thịt bị trùng lặp trong từng ngày:
  * - Đầu vào: danh sách các ngày `days` (mỗi ngày chứa `entries: [{ type, name, quantity, price, amount }]`).
- * - Chỉ kiểm tra các dòng giao hàng (`type === 'DELIVERY'`) có số kg hợp lệ và không phải các dòng tiền hàng chung.
- * - Phát hiện nếu trong cùng 1 ngày có từ 2 dòng trở lên cùng tên thịt và số kg lệch < 0.2kg.
+ * - Nhánh 1 (Đơn chi tiết theo thịt): cùng tên thịt và số kg bằng nhau / lệch <= 0.2kg (hoặc <= 3% với đơn >= 10kg).
+ * - Nhánh 2 (Đơn nợ nhanh "Tiền hàng"): cùng số tiền bằng nhau trong ngày (> 0đ) -> bắt trùng tránh ghi nợ 2 lần!
+ * - Bỏ qua các dòng thanh toán (PAYMENT) và các đơn Tiền hàng khác số tiền nhau.
  * - Trả về: danh sách các nhóm bị trùng lặp theo từng ngày.
  */
 export const detectDuplicateDayItems = (days = []) => {
@@ -40,48 +60,94 @@ export const detectDuplicateDayItems = (days = []) => {
 
   (days || []).forEach((day) => {
     const rawEntries = day.entries || [];
-    // Lọc các món giao hàng thực tế có số kg
+    const dayGroups = [];
+
+    // Nhánh 1: Lọc các món giao hàng thịt chi tiết có số kg
     const deliveryItems = rawEntries.filter((e) => {
       if (e.type !== 'DELIVERY') return false;
+      if (e.isQuickDebt || isQuickDebtEntry(e.name, e.note || e.transaction?.note)) return false;
       const q = parseFloat(e.quantity);
       if (isNaN(q) || q <= 0) return false;
-      const cleanName = (e.name || '').trim().toUpperCase();
-      if (cleanName === 'TIỀN HÀNG' || cleanName.startsWith('TIỀN')) return false;
       return true;
     });
 
-    if (deliveryItems.length < 2) return;
+    if (deliveryItems.length >= 2) {
+      const usedIndices = new Set();
 
-    const usedIndices = new Set();
-    const dayGroups = [];
+      for (let i = 0; i < deliveryItems.length; i++) {
+        if (usedIndices.has(i)) continue;
 
-    for (let i = 0; i < deliveryItems.length; i++) {
-      if (usedIndices.has(i)) continue;
+        const itemA = deliveryItems[i];
+        const normNameA = normalizeMeatName(itemA.name);
+        const group = [itemA];
 
-      const itemA = deliveryItems[i];
-      const normNameA = normalizeMeatName(itemA.name);
-      const group = [itemA];
+        for (let j = i + 1; j < deliveryItems.length; j++) {
+          if (usedIndices.has(j)) continue;
 
-      for (let j = i + 1; j < deliveryItems.length; j++) {
-        if (usedIndices.has(j)) continue;
+          const itemB = deliveryItems[j];
+          const normNameB = normalizeMeatName(itemB.name);
 
-        const itemB = deliveryItems[j];
-        const normNameB = normalizeMeatName(itemB.name);
+          // Cùng tên thịt và số kg lệch <= ngưỡng trùng
+          if (normNameA === normNameB && isQuantityDuplicate(itemA.quantity, itemB.quantity)) {
+            group.push(itemB);
+            usedIndices.add(j);
+          }
+        }
 
-        // Cùng tên thịt và số kg lệch < 0.2kg
-        if (normNameA === normNameB && isQuantityDuplicate(itemA.quantity, itemB.quantity)) {
-          group.push(itemB);
-          usedIndices.add(j);
+        if (group.length > 1) {
+          usedIndices.add(i);
+          dayGroups.push({
+            productName: itemA.name,
+            isQuickDebt: false,
+            items: group,
+            quantities: group.map((it) => parseFloat(it.quantity)),
+          });
         }
       }
+    }
 
-      if (group.length > 1) {
-        usedIndices.add(i);
-        dayGroups.push({
-          productName: itemA.name,
-          items: group,
-          quantities: group.map((it) => parseFloat(it.quantity)),
-        });
+    // Nhánh 2: Lọc các đơn nợ nhanh ("Tiền hàng") có CÙNG SỐ TIỀN trong cùng 1 ngày
+    const quickDebtItems = rawEntries.filter((e) => {
+      if (e.type !== 'DELIVERY') return false;
+      if (!(e.isQuickDebt || isQuickDebtEntry(e.name, e.note || e.transaction?.note))) return false;
+      const amt = parseFloat(e.amount);
+      return !isNaN(amt) && amt > 0;
+    });
+
+    if (quickDebtItems.length >= 2) {
+      const usedQuickIndices = new Set();
+
+      for (let i = 0; i < quickDebtItems.length; i++) {
+        if (usedQuickIndices.has(i)) continue;
+
+        const itemA = quickDebtItems[i];
+        const amtA = Math.round(parseFloat(itemA.amount) || 0);
+        const group = [itemA];
+
+        for (let j = i + 1; j < quickDebtItems.length; j++) {
+          if (usedQuickIndices.has(j)) continue;
+
+          const itemB = quickDebtItems[j];
+          const amtB = Math.round(parseFloat(itemB.amount) || 0);
+
+          // Cùng số tiền (trùng tuyệt đối trong ngày)
+          if (Math.abs(amtA - amtB) < 1) {
+            group.push(itemB);
+            usedQuickIndices.add(j);
+          }
+        }
+
+        if (group.length > 1) {
+          usedQuickIndices.add(i);
+          const amounts = group.map((it) => Math.round(parseFloat(it.amount) || 0));
+          dayGroups.push({
+            productName: 'Tiền hàng',
+            isQuickDebt: true,
+            items: group,
+            amounts,
+            quantities: amounts,
+          });
+        }
       }
     }
 
@@ -279,12 +345,12 @@ export const buildAuditWarningMessage = ({ duplicateGroups = [], missingSchedule
 
     duplicateGroups.forEach((dayGroup) => {
       dayGroup.groups.forEach((g) => {
-        const qtyListStr = g.quantities.map((q) => `${q}kg`).join(' và ');
-        dupLines.push(`• **Ngày ${dayGroup.displayDate}**: Có ${g.items.length} dòng **${g.productName}** (${qtyListStr})`);
+        const valListStr = formatDuplicateGroupValues(g);
+        dupLines.push(`• **Ngày ${dayGroup.displayDate}**: Có ${g.items.length} dòng **${g.productName}** (${valListStr})`);
       });
     });
 
-    dupLines.push('(Hệ thống phát hiện trùng tên thịt và số kg bằng nhau hoặc lệch ≤ 0.2kg / ≤ 3% với đơn lớn)');
+    dupLines.push('(Hệ thống phát hiện trùng tên thịt/số kg hoặc trùng đơn Tiền hàng cùng số tiền trong ngày)');
     sections.push(dupLines.join('\n'));
   }
 
@@ -429,15 +495,28 @@ export const auditGlobalTransactionsForDuplicates = ({
 
     const currentEntryObj = custDayMap.get(mapKey);
 
-    // Trích xuất các items từ transaction
+    // Trích xuất các items từ transaction (bao gồm cả đơn chi tiết theo thịt và đơn nợ nhanh Tiền hàng)
     if (t.items && Array.isArray(t.items) && t.items.length > 0) {
       t.items.forEach((item) => {
         const q = parseFloat(item.quantity);
         const p = parseFloat(item.price);
         const rawName = item.product?.name || item.productName || item.name || '';
-        const cleanName = rawName.trim().toUpperCase();
 
-        if (cleanName === 'TIỀN HÀNG' || cleanName.startsWith('TIỀN') || t.note === 'Ghi nợ nhanh') {
+        if (isQuickDebtEntry(rawName, t.note)) {
+          const amt = parseFloat(item.amount) || (!isNaN(p) && p > 0 ? Math.round((!isNaN(q) && q > 0 ? q : 1) * p) : parseFloat(t.totalAmount) || 0);
+          if (!isNaN(amt) && amt > 0) {
+            currentEntryObj.entries.push({
+              type: 'DELIVERY',
+              name: 'Tiền hàng',
+              isQuickDebt: true,
+              quantity: null,
+              price: amt,
+              amount: amt,
+              transactionId: t.id,
+              transaction: t,
+              item: item,
+            });
+          }
           return;
         }
 
@@ -445,6 +524,7 @@ export const auditGlobalTransactionsForDuplicates = ({
           currentEntryObj.entries.push({
             type: 'DELIVERY',
             name: rawName,
+            isQuickDebt: false,
             quantity: q,
             price: isNaN(p) ? null : p,
             amount: parseFloat(item.amount) || Math.round(q * (p || 0)),
@@ -453,6 +533,20 @@ export const auditGlobalTransactionsForDuplicates = ({
             item: item,
           });
         }
+      });
+    } else if (parseFloat(t.totalAmount) > 0) {
+      // Đơn nợ nhanh không có bảng items con -> vẫn đưa vào kiểm tra trùng số tiền trong ngày
+      const amt = parseFloat(t.totalAmount);
+      currentEntryObj.entries.push({
+        type: 'DELIVERY',
+        name: 'Tiền hàng',
+        isQuickDebt: true,
+        quantity: null,
+        price: amt,
+        amount: amt,
+        transactionId: t.id,
+        transaction: t,
+        item: null,
       });
     }
   });
@@ -542,8 +636,8 @@ export const buildGlobalAuditWarningMessage = (duplicateResults = []) => {
     const custLines = [];
     custLines.push(`📌 Khách hàng: **${res.customerName}** (Ngày ${res.displayDate})`);
     res.groups.forEach((g) => {
-      const qtyListStr = g.quantities.map((q) => `${q}kg`).join(' và ');
-      custLines.push(`• Món **${g.productName}**: Có ${g.items.length} dòng bằng nhau (${qtyListStr})`);
+      const valListStr = formatDuplicateGroupValues(g);
+      custLines.push(`• Món **${g.productName}**: Có ${g.items.length} dòng bằng nhau (${valListStr})`);
     });
     sections.push(custLines.join('\n'));
   });

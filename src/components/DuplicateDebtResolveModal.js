@@ -130,13 +130,18 @@ const DuplicateDebtResolveModal = forwardRef(({ onEditTransaction, onRefresh }, 
       list.forEach((tx, idx) => {
         const seqText = `Đơn ${idx + 1}/${totalCustOrders}`;
 
-        // Chuỗi tóm tắt món thịt giống Ảnh 2: "20kg Sườn xg" hoặc "6.75kg Tái (bò), 2.15kg Lạm..."
+        // Chuỗi tóm tắt món thịt giống Ảnh 2: "20kg Sườn xg" hoặc "Tiền hàng (587.000 đ)" với đơn nợ nhanh
         let detailsStr = '';
         if (Array.isArray(tx.items) && tx.items.length > 0) {
           detailsStr = tx.items
             .map((item) => {
-              const qty = item.quantity != null ? `${parseFloat(item.quantity)}kg` : '';
               const pName = item.product?.name || item.rawMeatName || item.productName || '';
+              const isQuickItem = pName.trim().toUpperCase() === 'TIỀN HÀNG' || pName.trim().toUpperCase().startsWith('TIỀN');
+              if (isQuickItem) {
+                const amt = parseFloat(item.amount) || parseFloat(item.price) || tx.totalAmount || 0;
+                return amt > 0 ? `${pName} (${formatCurrency(amt)})` : pName;
+              }
+              const qty = item.quantity != null ? `${parseFloat(item.quantity)}kg` : '';
               return `${qty} ${pName}`.trim();
             })
             .filter(Boolean)
