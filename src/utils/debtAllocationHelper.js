@@ -344,10 +344,10 @@ export const allocateDebtFIFO = (transactions = [], payments = []) => {
     }
   });
 
-  // 1. Phân bổ theo ngày cụ thể (Specific Date matching)
+  // 1. Phân bổ theo ngày cụ thể (Specific Date matching - hỗ trợ cả tiền tố [Chuyển thẳng NCC: ...])
   (payments || []).forEach((p) => {
-    const trimNote = (p.note || '').trim();
-    const dateMatch = trimNote.match(/^Thanh toán nợ ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
+    const trimNote = (p.note || '').trim().replace(/^\[Chuyển thẳng NCC:[^\]]+\]\s*/i, '').trim();
+    const dateMatch = trimNote.match(/^Thanh toán (?:nợ\s+)?ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
     if (dateMatch) {
       const dd = dateMatch[1].padStart(2, '0');
       const mm = dateMatch[2].padStart(2, '0');

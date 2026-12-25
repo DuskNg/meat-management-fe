@@ -1,6 +1,6 @@
 // meat-management-fe/src/utils/portalInvoiceCanvas.js
 // Module dùng chung duy nhất để chuẩn hóa bảng kê & vẽ ảnh công nợ sắc nét chuẩn Portal (dùng cho Portal, Xuất nợ 1 khách và Xuất nợ hàng loạt)
-import { cleanDisplayNote } from './cleanNote';
+import { cleanDisplayNote, stripDirectSupplierPrefix } from './cleanNote';
 import { getLunarDateString } from './lunarCalendar';
 import { isReturnPayment, parseReturnItems } from './debtAllocationHelper';
 
@@ -66,7 +66,8 @@ const getEffectivePaymentInfo = (pm) => {
     };
   }
 
-  const dateMatch = trimNote.match(/^Thanh toán nợ ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
+  const { coreNote: corePayNote } = stripDirectSupplierPrefix(trimNote);
+  const dateMatch = corePayNote.match(/^Thanh toán (?:nợ\s+)?ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
   if (dateMatch) {
     const dd = parseInt(dateMatch[1], 10);
     const mm = parseInt(dateMatch[2], 10);
@@ -554,7 +555,7 @@ const buildInvoiceRows = (
   // Bước A: Phân bổ theo ngày cụ thể (Specific Date matching từ ghi chú: "Thanh toán nợ ngày DD/MM/YYYY")
   sortedCashPayments.forEach((pm) => {
     if (pm.remaining <= 0) return;
-    const trimNote = (pm.note || '').trim();
+    const { coreNote: trimNote } = stripDirectSupplierPrefix(pm.note || '');
     const dateMatch = trimNote.match(/^Thanh toán (?:nợ\s+)?ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
     if (dateMatch) {
       const dKey = `${String(dateMatch[1]).padStart(2, '0')}/${String(dateMatch[2]).padStart(2, '0')}/${dateMatch[3]}`;
@@ -922,8 +923,8 @@ const buildInvoiceRows = (
   const groupedPaidMap = new Map();
 
   rawPaidList.forEach((item) => {
-    const cleanNote = cleanDisplayNote(item.note || '');
-    // Nhận diện khóa nhóm đợt:
+    const { coreNote: cleanNote } = stripDirectSupplierPrefix(item.note || '');
+    // Nhận diện khóa nhóm đợt (hỗ trợ cả tiền tố [Chuyển thẳng NCC: ...]):
     // 1) Dạng "Thu nợ gộp nhóm [Tên nhóm] - ..." -> gom các khoản chia tỷ lệ theo cơ sở về đúng 1 dòng tổng (không tách nhầm thành "2 ngày")
     // 2) Dạng cũ có hậu tố " - Thanh toán nợ X ngày (...)" -> gom chung theo hậu tố đợt
     // 3) Dạng chuẩn mới "Thanh toán nợ ngày DD/MM/YYYY" -> gom theo cùng ngày thanh toán (displayDate)

@@ -28,7 +28,7 @@ import {
   DUPLICATE_COLOR_PALETTES,
 } from '../utils/dailyBundleExportHelper';
 import { getLunarDateString } from '../utils/lunarCalendar';
-import { cleanDisplayNote } from '../utils/cleanNote';
+import { cleanDisplayNote, stripDirectSupplierPrefix } from '../utils/cleanNote';
 import { noteIndicatesReturn } from '../utils/debtAllocationHelper';
 
 const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransaction, onEditPayment }, ref) => {
@@ -266,17 +266,17 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
     return `[THANH TOÁN] ${cleanedCash}`;
   };
 
-  // Helper xác định tháng mục tiêu của khoản thanh toán dựa trên ghi chú
+  // Helper xác định tháng mục tiêu của khoản thanh toán dựa trên ghi chú (hỗ trợ cả tiền tố [Chuyển thẳng NCC: ...])
   const getPaymentTargetMonth = (p) => {
-    const trimNote = (p.note || '').trim();
-    const monthMatch = trimNote.match(/^Thanh toán nợ Tháng (\d{2})\/(\d{4})/);
-    const dateMatch = trimNote.match(/^Thanh toán nợ ngày (\d{2})\/(\d{2})\/(\d{4})/);
+    const { coreNote: trimNote } = stripDirectSupplierPrefix(p.note || '');
+    const monthMatch = trimNote.match(/^Thanh toán nợ Tháng (\d{2})\/(\d{4})/i);
+    const dateMatch = trimNote.match(/^Thanh toán (?:nợ\s+)?ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
 
     if (monthMatch) {
       return `${monthMatch[1]}/${monthMatch[2]}`;
     }
     if (dateMatch) {
-      return `${dateMatch[2]}/${dateMatch[3]}`;
+      return `${dateMatch[2].padStart(2, '0')}/${dateMatch[3]}`;
     }
     const d = new Date(p.paidAt);
     const mm = (d.getMonth() + 1).toString().padStart(2, '0');
@@ -542,8 +542,10 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
       if (priorityA !== priorityB) {
         return priorityA - priorityB;
       }
-      // Cùng nhóm thì xếp theo thời gian mới nhất lên đầu
-      return new Date(b.time) - new Date(a.time);
+      // Cùng nhóm thì xếp theo thời gian mới nhất lên đầu; nếu trùng giờ paidAt thì xếp theo createdAt mới nhất
+      const timeDiff = new Date(b.time) - new Date(a.time);
+      if (timeDiff !== 0) return timeDiff;
+      return new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time);
     });
   }, [currentTransactions, currentPayments]);
 
@@ -1203,11 +1205,13 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
           return;
         }
 
-        const cleanNote = cleanDisplayNote(item.note || '');
+        const { supplierPrefix, coreNote } = stripDirectSupplierPrefix(item.note || '');
+        const rawNoteStr = String(item.note || '');
+        const offsetPairMatch = rawNoteStr.match(/\[offsetPairId:([a-f0-9\-]+)\]/i);
         const custKey = getCustomerKey(item);
-        const groupPayMatch = cleanNote.match(/^Thu nợ gộp nhóm \[([^\]]+)\]/i);
-        const batchSplitIdx = cleanNote.indexOf(' - ');
-        const isPerDayBatchNote = /^Thanh toán (?:nợ\s+)?ngày \d{1,2}\/\d{1,2}\/\d{4}$/i.test(cleanNote);
+        const groupPayMatch = coreNote.match(/^Thu nợ gộp nhóm \[([^\]]+)\]/i);
+        const batchSplitIdx = coreNote.indexOf(' - ');
+        const isPerDayBatchNote = /^Thanh toán (?:nợ\s+)?ngày \d{1,2}\/\d{1,2}\/\d{4}$/i.test(coreNote);
 
         let batchKey = null;
         let groupMeta = null;
@@ -1216,14 +1220,19 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
           const grpName = groupPayMatch[1].trim();
           const createdMs = new Date(item.createdAt || item.time).getTime();
           const minuteBucket = !isNaN(createdMs) ? Math.floor(createdMs / 60000) : 0;
-          batchKey = `GROUP_PAY__${grpName.toLowerCase()}__${cleanNote}__${minuteBucket}`;
-          groupMeta = { groupName: grpName, cleanNote };
+          batchKey = `GROUP_PAY__${grpName.toLowerCase()}__${coreNote}__${minuteBucket}`;
+          groupMeta = { groupName: grpName, cleanNote: coreNote, supplierPrefix };
         } else if (batchSplitIdx !== -1) {
-          batchKey = `BATCH__${custKey}__${cleanNote.slice(batchSplitIdx + 3).trim()}`;
+          batchKey = `BATCH__${custKey}__${coreNote.slice(batchSplitIdx + 3).trim()}`;
         } else if (isPerDayBatchNote) {
-          const createdMs = new Date(item.createdAt || item.time).getTime();
-          const minuteBucket = !isNaN(createdMs) ? Math.floor(createdMs / 60000) : 0;
-          batchKey = `DAYBATCH__${custKey}__${minuteBucket}`;
+          if (offsetPairMatch) {
+            // Cấn trừ 2 đầu nhiều ngày có cùng offsetPairId -> gom chính xác tuyệt đối 100% bất kể lệch phút
+            batchKey = `DAYBATCH_OFFSET__${custKey}__${offsetPairMatch[1].toLowerCase()}`;
+          } else {
+            const createdMs = new Date(item.createdAt || item.time).getTime();
+            const minuteBucket = !isNaN(createdMs) ? Math.floor(createdMs / 60000) : 0;
+            batchKey = `DAYBATCH__${custKey}__${minuteBucket}`;
+          }
         }
 
         if (!batchKey) {
@@ -1233,7 +1242,7 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
 
         if (!batchBuckets.has(batchKey)) {
           const placeholder = { __batchPlaceholderKey: batchKey };
-          batchBuckets.set(batchKey, { key: batchKey, items: [], groupMeta });
+          batchBuckets.set(batchKey, { key: batchKey, items: [], groupMeta, supplierPrefix });
           resultItems.push(placeholder);
         }
         batchBuckets.get(batchKey).items.push(item);
@@ -1248,6 +1257,7 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
 
         const head = bucket.items[0];
         const totalBatchAmount = bucket.items.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+        const supplierTagPrefix = bucket.supplierPrefix ? `${bucket.supplierPrefix} ` : '';
 
         // Trường hợp 1: Gom thu nợ gộp nhóm nhiều quán thành 1 thẻ tổng
         if (bucket.groupMeta) {
@@ -1264,7 +1274,7 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
             batchItems: sortedStores,
             batchCount: sortedStores.length,
             batchUnitLabel: 'quán',
-            details: `Thu nợ gộp nhóm (${sortedStores.length} quán)${monthPart}`,
+            details: `${supplierTagPrefix}Thu nợ gộp nhóm (${sortedStores.length} quán)${monthPart}`,
           };
         }
 
@@ -1295,7 +1305,7 @@ const DailyReportModal = forwardRef(({ onRefresh, onExportDebt, onEditTransactio
           batchCount: enrichedSubs.length,
           batchUnitLabel: 'ngày',
           batchRangeLabel,
-          details: `Thanh toán đợt ${batchRangeLabel}`,
+          details: `${supplierTagPrefix}Thanh toán đợt ${batchRangeLabel}`,
         };
       });
     } else {

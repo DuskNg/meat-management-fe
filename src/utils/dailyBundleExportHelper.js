@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { downloadOrShareMultipleImages, isMobileDevice } from './imageShareHelper';
 import { showGlobalToast } from '../store/toastStore';
 import { isReturnPayment, parseReturnItems } from './debtAllocationHelper';
-import { cleanDisplayNote } from './cleanNote';
+import { cleanDisplayNote, stripDirectSupplierPrefix } from './cleanNote';
 
 // Định dạng hiển thị tiền VNĐ
 const formatCurrency = (amount) => {
@@ -196,7 +196,16 @@ export const generateDailyDebtImage = ({ selectedDate, transactions, payments })
       }
     });
 
-    // 2.2. Thêm các khoản thanh toán / trả hàng từ payments
+    // 2.2. Thêm các khoản thanh toán / trả hàng từ payments (tự gom các khoản thu nợ nhiều ngày trong cùng 1 đợt thành 1 dòng tổng gọn gàng)
+    const paymentBatchBucketsByCustomer = {};
+
+    // Helper phân tích chuỗi ngày DD/MM/YYYY thành mốc thời gian sắp xếp tăng dần
+    const parseVNDateSortKey = (dateStr) => {
+      const m = String(dateStr || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!m) return Number.MAX_SAFE_INTEGER;
+      return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+    };
+
     dayPayments.forEach((p) => {
       const cId = p.customerId || (p.customer?.name || 'Khách vãng lai');
       const cName = p.customer?.name || 'Khách vãng lai';
@@ -221,15 +230,87 @@ export const generateDailyDebtImage = ({ selectedDate, transactions, payments })
       } else {
         totalPaymentAmount += amt;
         const targetDate = extractPaymentTargetDate(p, selectedDate);
-        const paymentName = targetDate ? `ĐÃ THU (${targetDate})` : 'ĐÃ THU';
-        customerMap[cId].entries.push({
-          type: 'PAYMENT',
-          name: paymentName,
-          quantity: null,
-          price: null,
-          amount: amt,
-        });
+        const { coreNote } = stripDirectSupplierPrefix(p.note || '');
+        const rawNoteStr = String(p.note || '');
+        const offsetPairMatch = rawNoteStr.match(/\[offsetPairId:([a-f0-9\-]+)\]/i);
+        const batchSplitIdx = coreNote.indexOf(' - ');
+        const isPerDayBatchNote = /^Thanh toán (?:nợ\s+)?ngày \d{1,2}\/\d{1,2}\/\d{4}$/i.test(coreNote);
+
+        let batchKey = null;
+        if (batchSplitIdx !== -1) {
+          batchKey = `BATCH__${coreNote.slice(batchSplitIdx + 3).trim()}`;
+        } else if (isPerDayBatchNote) {
+          if (offsetPairMatch) {
+            // Gom chính xác 100% các ngày thuộc cùng 1 đợt cấn trừ 2 đầu với NCC
+            batchKey = `DAYBATCH_OFFSET__${offsetPairMatch[1].toLowerCase()}`;
+          } else {
+            const createdMs = new Date(p.createdAt || p.paidAt).getTime();
+            const minuteBucket = !isNaN(createdMs) ? Math.floor(createdMs / 60000) : 0;
+            batchKey = `DAYBATCH__${minuteBucket}`;
+          }
+        }
+
+        if (!batchKey) {
+          const paymentName = targetDate ? `ĐÃ THU (${targetDate})` : 'ĐÃ THU';
+          customerMap[cId].entries.push({
+            type: 'PAYMENT',
+            name: paymentName,
+            quantity: null,
+            price: null,
+            amount: amt,
+          });
+        } else {
+          if (!paymentBatchBucketsByCustomer[cId]) {
+            paymentBatchBucketsByCustomer[cId] = {};
+          }
+          if (!paymentBatchBucketsByCustomer[cId][batchKey]) {
+            const entry = {
+              type: 'PAYMENT',
+              name: targetDate ? `ĐÃ THU (${targetDate})` : 'ĐÃ THU',
+              quantity: null,
+              price: null,
+              amount: 0,
+            };
+            paymentBatchBucketsByCustomer[cId][batchKey] = {
+              entry,
+              targetDates: [],
+              count: 0,
+            };
+            customerMap[cId].entries.push(entry);
+          }
+          const bucket = paymentBatchBucketsByCustomer[cId][batchKey];
+          bucket.entry.amount += amt;
+          bucket.count += 1;
+          if (targetDate) {
+            bucket.targetDates.push(targetDate);
+          }
+        }
       }
+    });
+
+    // Cập nhật nhãn dải ngày gọn đẹp cho các đợt thanh toán gom từ 2 ngày trở lên (vd: ĐÃ THU (15/12 - 22/12/2026))
+    Object.values(paymentBatchBucketsByCustomer).forEach((bucketsMap) => {
+      Object.values(bucketsMap).forEach((bucket) => {
+        if (bucket.count <= 1) return;
+        const uniqueDates = Array.from(new Set(bucket.targetDates)).sort(
+          (a, b) => parseVNDateSortKey(a) - parseVNDateSortKey(b)
+        );
+        if (uniqueDates.length >= 2) {
+          const first = uniqueDates[0];
+          const last = uniqueDates[uniqueDates.length - 1];
+          const mFirst = first.match(/^(\d{1,2}\/\d{1,2})\/(\d{4})$/);
+          const mLast = last.match(/^(\d{1,2}\/\d{1,2})\/(\d{4})$/);
+          if (mFirst && mLast && mFirst[2] === mLast[2]) {
+            bucket.entry.name = `ĐÃ THU (${mFirst[1]} - ${mLast[1]}/${mLast[2]})`;
+          } else {
+            bucket.entry.name = `ĐÃ THU (${first} - ${last})`;
+          }
+        } else if (uniqueDates.length === 1) {
+          bucket.entry.name = `ĐÃ THU (${uniqueDates[0]})`;
+        } else {
+          bucket.entry.name = `ĐÃ THU (${bucket.count} NGÀY)`;
+        }
+      });
     });
 
     // Lọc các khách hàng có dữ liệu phát sinh
