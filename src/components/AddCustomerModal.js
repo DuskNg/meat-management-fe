@@ -13,7 +13,7 @@ import { api } from '../api/client';
 import { COLORS, FONTS, SHADOWS } from '../theme';
 import SmoothModal from './SmoothModal';
 
-const AddCustomerModal = forwardRef(({ onRefresh }, ref) => {
+const AddCustomerModal = forwardRef(({ onRefresh, zIndex }, ref) => {
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -71,7 +71,7 @@ const AddCustomerModal = forwardRef(({ onRefresh }, ref) => {
   };
 
   return (
-    <SmoothModal visible={visible} onClose={() => setVisible(false)}>
+    <SmoothModal visible={visible} onClose={() => setVisible(false)} zIndex={zIndex}>
       <View style={styles.modalView}>
         <Text style={styles.modalTitle}>➕ THÊM KHÁCH QUEN MỚI</Text>
 
