@@ -203,6 +203,8 @@ const InvoiceReviewCard = React.memo(
     onToggleSigned,
     isDuplicate,
     onRestoreDuplicate,
+    duplicateMatchInfo,
+    onJumpToOriginal,
   }) => {
     // Trạng thái theo dõi lỗi tải video để hiện khung fallback thay vì màn hình đen 0:00
     const [videoError, setVideoError] = useState(false);
@@ -254,9 +256,19 @@ const InvoiceReviewCard = React.memo(
                 <Text style={styles.badgeAnalyzingPillText}>🤖 ĐANG QUÉT AI...</Text>
               </View>
             ) : isDuplicate ? (
-              <View style={styles.badgeDuplicatePill}>
-                <Text style={styles.badgeDuplicatePillText}>🔁 ĐƠN TRÙNG TỰ LỌC</Text>
-              </View>
+              duplicateMatchInfo?.status === 'approved' ? (
+                <View style={styles.badgeDupApprovedPill}>
+                  <Text style={styles.badgeDupApprovedPillText}>✅ ĐÃ DUYỆT Ở PHẦN DUYỆT</Text>
+                </View>
+              ) : duplicateMatchInfo?.status === 'pending' ? (
+                <View style={styles.badgeDupPendingPill}>
+                  <Text style={styles.badgeDupPendingPillText}>⏳ ĐANG Ở CHỜ DUYỆT</Text>
+                </View>
+              ) : (
+                <View style={styles.badgeDuplicatePill}>
+                  <Text style={styles.badgeDuplicatePillText}>⚠️ CHƯA THẤY ĐƠN GỐC</Text>
+                </View>
+              )
             ) : isApproved ? (
               <View style={styles.badgeApprovedPill}>
                 <Text style={styles.badgeApprovedPillText}>✅ ĐÃ LÊN NỢ</Text>
@@ -271,6 +283,74 @@ const InvoiceReviewCard = React.memo(
               </View>
             )}
           </View>
+
+          {/* Khung đối chiếu nhanh với đơn gốc ở phần duyệt — giúp chủ nhìn là biết ngay đã duyệt hay chưa */}
+          {isDuplicate && duplicateMatchInfo && (
+            <View
+              style={[
+                styles.duplicateMatchBanner,
+                duplicateMatchInfo.status === 'approved'
+                  ? styles.duplicateMatchBannerApproved
+                  : duplicateMatchInfo.status === 'pending'
+                    ? styles.duplicateMatchBannerPending
+                    : styles.duplicateMatchBannerUnmatched,
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.duplicateMatchTitle,
+                    duplicateMatchInfo.status === 'approved'
+                      ? styles.duplicateMatchTitleApproved
+                      : duplicateMatchInfo.status === 'pending'
+                        ? styles.duplicateMatchTitlePending
+                        : styles.duplicateMatchTitleUnmatched,
+                  ]}
+                >
+                  {duplicateMatchInfo.status === 'approved'
+                    ? (duplicateMatchInfo.exactMatch
+                        ? '✅ Đã duyệt ở phần duyệt — Trùng khớp, yên tâm bỏ qua'
+                        : '✅ Đã có đơn duyệt cùng khách trong ngày')
+                    : duplicateMatchInfo.status === 'pending'
+                      ? '⏳ Đang nằm ở phần Chờ duyệt — Không cần khôi phục'
+                      : '⚠️ Chưa thấy đơn gốc ở phần duyệt — Nên kiểm tra lại'}
+                </Text>
+                {duplicateMatchInfo.detailText ? (
+                  <Text style={styles.duplicateMatchDetail}>
+                    {duplicateMatchInfo.detailText}
+                  </Text>
+                ) : null}
+              </View>
+              {duplicateMatchInfo.originalSubId && onJumpToOriginal ? (
+                <TouchableOpacity
+                  style={[
+                    styles.btnJumpOriginal,
+                    duplicateMatchInfo.status === 'approved'
+                      ? styles.btnJumpOriginalApproved
+                      : styles.btnJumpOriginalPending,
+                  ]}
+                  onPress={() =>
+                    onJumpToOriginal(
+                      duplicateMatchInfo.originalSubId,
+                      duplicateMatchInfo.status === 'approved' ? 'APPROVED' : 'UNPROCESSED'
+                    )
+                  }
+                  activeOpacity={0.75}
+                >
+                  <Text
+                    style={[
+                      styles.btnJumpOriginalText,
+                      duplicateMatchInfo.status === 'approved'
+                        ? styles.btnJumpOriginalTextApproved
+                        : styles.btnJumpOriginalTextPending,
+                    ]}
+                  >
+                    Xem đơn gốc →
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          )}
 
           {/* Hiển thị lý do bot tự lọc trùng để chủ đối chiếu nhanh */}
           {isDuplicate && Boolean(sub.note) && (
@@ -1009,6 +1089,7 @@ const InvoiceReviewCard = React.memo(
     if (prev.card !== next.card) return false;
     if (prev.isApproved !== next.isApproved) return false;
     if (prev.isDuplicate !== next.isDuplicate) return false;
+    if (prev.duplicateMatchInfo !== next.duplicateMatchInfo) return false;
     if (prev.isDropdownActive !== next.isDropdownActive) return false;
     if (prev.idx !== next.idx) return false;
     if (prev.isMobile !== next.isMobile) return false;
@@ -5307,6 +5388,176 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
     [submissions]
   );
 
+  // Đối chiếu từng đơn trong tab Đơn trùng với các đơn chính (Đã duyệt / Chờ duyệt) cùng khách & cùng ngày
+  const duplicateMatchMap = useMemo(() => {
+    const map = {};
+    if (duplicateSubmissions.length === 0) return map;
+
+    const getCustomerIdentity = (sub) => {
+      const card = cardDataMap[sub.id];
+      const custId = card?.customer?.id || sub.matchedCustomerId || sub.matchedCustomer?.id || null;
+      const rawName = card?.customer?.name || sub.matchedCustomer?.name || sub.detectedCustomerName || '';
+      const normName = rawName ? removeDiacritics(String(rawName).toLowerCase().trim()).replace(/\s+/g, ' ') : '';
+      return { custId, normName };
+    };
+
+    const getSubMetrics = (sub) => {
+      const card = cardDataMap[sub.id];
+      const items = (card?.items && card.items.length > 0) ? card.items : (sub.items || []);
+      let totalKg = 0;
+      let totalAmount = 0;
+      for (const it of items) {
+        const q = parseFloat(it.quantity) || 0;
+        const a = parseFloat(it.amount) || (q * (parseFloat(it.price) || 0));
+        totalKg += q;
+        totalAmount += a;
+      }
+      if (card?.orderMode === 'quick') {
+        totalAmount = parseFloat(card.quickAmount) || totalAmount;
+      }
+      return {
+        itemCount: items.length,
+        totalKg: Math.round(totalKg * 100) / 100,
+        totalAmount: Math.round(totalAmount),
+      };
+    };
+
+    const formatKgShort = (kg) => {
+      if (!kg) return '0';
+      return Number(kg).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
+    };
+
+    for (const dup of duplicateSubmissions) {
+      const dupDateKey = formatDateOnly(dup.date);
+      const dupIdent = getCustomerIdentity(dup);
+      const dupMetrics = getSubMetrics(dup);
+
+      // Tìm tất cả đơn chính cùng ngày & cùng khách hàng
+      const candidates = activeSubmissions.filter((cand) => {
+        if (formatDateOnly(cand.date) !== dupDateKey) return false;
+        const candIdent = getCustomerIdentity(cand);
+        if (dupIdent.custId && candIdent.custId) {
+          return dupIdent.custId === candIdent.custId;
+        }
+        return Boolean(dupIdent.normName && candIdent.normName && dupIdent.normName === candIdent.normName);
+      });
+
+      if (candidates.length === 0) {
+        map[dup.id] = {
+          status: 'none',
+          exactMatch: false,
+          originalSubId: null,
+          detailText: 'Chưa thấy đơn nào của khách này ở phần duyệt trong ngày.',
+        };
+        continue;
+      }
+
+      // Chấm điểm ứng viên: ưu tiên đơn APPROVED trước, sau đó ưu tiên chênh lệch kg nhỏ nhất
+      let best = null;
+      let bestScore = -Infinity;
+      let bestMetrics = null;
+      let bestExact = false;
+
+      for (const cand of candidates) {
+        const candMetrics = getSubMetrics(cand);
+        const kgDiff = Math.abs(dupMetrics.totalKg - candMetrics.totalKg);
+        const isExact = (dupMetrics.totalKg > 0 && candMetrics.totalKg > 0 && kgDiff <= 0.15)
+          || (dupMetrics.totalKg === 0 && candMetrics.totalKg === 0 && dupMetrics.itemCount === candMetrics.itemCount);
+        const isApprovedCand = cand.status === 'APPROVED';
+        const score = (isApprovedCand ? 1000 : 0) + (isExact ? 500 : 0) - kgDiff;
+
+        if (score > bestScore) {
+          bestScore = score;
+          best = cand;
+          bestMetrics = candMetrics;
+          bestExact = isExact;
+        }
+      }
+
+      const isBestApproved = best.status === 'APPROVED';
+      const amountPart = bestMetrics.totalAmount > 0 ? ` · ${formatCurrency(bestMetrics.totalAmount)}đ` : '';
+      const kgDiffNote = !bestExact && dupMetrics.totalKg > 0 && bestMetrics.totalKg > 0
+        ? ` (đơn này ${formatKgShort(dupMetrics.totalKg)} kg)`
+        : '';
+
+      map[dup.id] = {
+        status: isBestApproved ? 'approved' : 'pending',
+        exactMatch: bestExact,
+        originalSubId: best.id,
+        detailText: `Đơn gốc: ${bestMetrics.itemCount} món · ${formatKgShort(bestMetrics.totalKg)} kg${amountPart}${kgDiffNote}`,
+      };
+    }
+
+    return map;
+  }, [duplicateSubmissions, activeSubmissions, cardDataMap]);
+
+  // Tổng hợp số lượng đơn trùng theo trạng thái đối chiếu để hiện thanh tóm tắt đầu tab Đơn trùng
+  const duplicateSummary = useMemo(() => {
+    const approvedDupIds = [];
+    let pendingCount = 0;
+    let unmatchedCount = 0;
+    for (const dup of duplicateSubmissions) {
+      const info = duplicateMatchMap[dup.id];
+      if (info?.status === 'approved') approvedDupIds.push(dup.id);
+      else if (info?.status === 'pending') pendingCount += 1;
+      else unmatchedCount += 1;
+    }
+    return {
+      approvedCount: approvedDupIds.length,
+      pendingCount,
+      unmatchedCount,
+      approvedDupIds,
+    };
+  }, [duplicateSubmissions, duplicateMatchMap]);
+
+  // Chuyển nhanh từ thẻ Đơn trùng sang đúng thẻ đơn gốc ở phần duyệt
+  const handleJumpToOriginal = (targetSubId, targetTab) => {
+    if (!targetSubId) return;
+    if (searchQuery) setSearchQuery('');
+    setFilterStatus(targetTab || 'ALL');
+    if (isMobile) {
+      setVisibleCardCount((prev) => Math.max(prev, activeSubmissions.length));
+    }
+    setTimeout(() => {
+      performScrollToNode(targetSubId);
+    }, 180);
+  };
+
+  // Xóa nhanh chỉ các đơn trùng đã được xác nhận ĐÃ DUYỆT ở phần duyệt (giữ lại các đơn chưa rõ để chủ kiểm tra)
+  const handleRejectApprovedDuplicates = () => {
+    const ids = duplicateSummary.approvedDupIds;
+    if (!ids || ids.length === 0) return;
+    popupModalRef.current?.show({
+      type: 'confirm',
+      title: `Xóa nhanh ${ids.length} đơn trùng đã duyệt?`,
+      message: `${ids.length} đơn này đều đã có đơn gốc ĐÃ DUYỆT ở phần duyệt. Xóa khỏi tab Đơn trùng để gọn danh sách?`,
+      onConfirm: async () => {
+        try {
+          setSubmittingBatch(true);
+          const idSet = new Set(ids);
+          const res = await api.post('/staff-submissions/batch-reject', { ids });
+          if (res.data?.success) {
+            showGlobalToast(`Đã xóa nhanh ${ids.length} đơn trùng đã duyệt!`, 'success');
+            setSubmissions((prev) => prev.filter((s) => !idSet.has(s.id)));
+            setCardDataMap((prev) => {
+              const next = { ...prev };
+              ids.forEach((id) => {
+                delete next[id];
+              });
+              return next;
+            });
+            if (onRefresh) onRefresh();
+          }
+        } catch (err) {
+          console.error('Lỗi khi xóa nhanh đơn trùng đã duyệt:', err);
+          showGlobalToast(err?.response?.data?.message || 'Không thể xóa nhanh lúc này.', 'error');
+        } finally {
+          setSubmittingBatch(false);
+        }
+      },
+    });
+  };
+
   // Danh sách các hóa đơn chưa duyệt đang bị lỗi AI (không tính đơn trùng tự lọc)
   const errorSubmissions = useMemo(
     () =>
@@ -6088,6 +6339,47 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
             </View>
           )}
 
+          {/* ─── THANH TÓM TẮT ĐỐI CHIẾU RIÊNG CHO TAB ĐƠN TRÙNG ─── */}
+          {filterStatus === 'DUPLICATE_SKIPPED' && duplicateSubmissions.length > 0 && (
+            <View style={[styles.duplicateSummaryBar, isMobile && styles.duplicateSummaryBarMobile]}>
+              <View style={styles.duplicateSummaryPills}>
+                {duplicateSummary.approvedCount > 0 && (
+                  <View style={styles.dupSumPillApproved}>
+                    <Text style={styles.dupSumPillApprovedText}>
+                      ✅ {duplicateSummary.approvedCount} đã duyệt ở phần duyệt
+                    </Text>
+                  </View>
+                )}
+                {duplicateSummary.pendingCount > 0 && (
+                  <View style={styles.dupSumPillPending}>
+                    <Text style={styles.dupSumPillPendingText}>
+                      ⏳ {duplicateSummary.pendingCount} đang chờ duyệt
+                    </Text>
+                  </View>
+                )}
+                {duplicateSummary.unmatchedCount > 0 && (
+                  <View style={styles.dupSumPillUnmatched}>
+                    <Text style={styles.dupSumPillUnmatchedText}>
+                      ⚠️ {duplicateSummary.unmatchedCount} chưa thấy đơn gốc
+                    </Text>
+                  </View>
+                )}
+              </View>
+              {duplicateSummary.approvedCount > 0 && (
+                <TouchableOpacity
+                  style={[styles.btnClearApprovedDups, submittingBatch && { opacity: 0.6 }]}
+                  onPress={handleRejectApprovedDuplicates}
+                  disabled={submittingBatch}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.btnClearApprovedDupsText}>
+                    🗑️ Xóa nhanh {duplicateSummary.approvedCount} đơn đã duyệt
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
           {/* ─── THANH ĐIỀU HƯỚNG NHANH CÁC HÓA ĐƠN (QUICK JUMP THUMBNAILS) ─── */}
           {filteredSubmissions.length > 1 && (
             <View style={[styles.quickNavStrip, isMobile && styles.quickNavStripMobile]}>
@@ -6227,6 +6519,8 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
                       onToggleSigned={handleToggleSigned}
                       isDuplicate={sub.status === 'DUPLICATE_SKIPPED'}
                       onRestoreDuplicate={handleRestoreDuplicateCard}
+                      duplicateMatchInfo={sub.status === 'DUPLICATE_SKIPPED' ? duplicateMatchMap[sub.id] : null}
+                      onJumpToOriginal={handleJumpToOriginal}
                     />
                   );
                 })}
@@ -8021,5 +8315,165 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // Badge & Banner đối chiếu trạng thái đơn gốc cho tab Đơn trùng
+  badgeDupApprovedPill: {
+    backgroundColor: '#D1FAE5',
+    borderWidth: 1,
+    borderColor: '#10B981',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  badgeDupApprovedPillText: {
+    color: '#047857',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  badgeDupPendingPill: {
+    backgroundColor: '#DBEAFE',
+    borderWidth: 1,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  badgeDupPendingPillText: {
+    color: '#1D4ED8',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  duplicateMatchBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 8,
+  },
+  duplicateMatchBannerApproved: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#34D399',
+  },
+  duplicateMatchBannerPending: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  duplicateMatchBannerUnmatched: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#FDBA74',
+  },
+  duplicateMatchTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  duplicateMatchTitleApproved: {
+    color: '#047857',
+  },
+  duplicateMatchTitlePending: {
+    color: '#1D4ED8',
+  },
+  duplicateMatchTitleUnmatched: {
+    color: '#C2410C',
+  },
+  duplicateMatchDetail: {
+    fontSize: 11,
+    color: '#475569',
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  btnJumpOriginal: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  btnJumpOriginalApproved: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#10B981',
+  },
+  btnJumpOriginalPending: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#3B82F6',
+  },
+  btnJumpOriginalText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  btnJumpOriginalTextApproved: {
+    color: '#047857',
+  },
+  btnJumpOriginalTextPending: {
+    color: '#1D4ED8',
+  },
+  duplicateSummaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  duplicateSummaryBarMobile: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 6,
+  },
+  duplicateSummaryPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  dupSumPillApproved: {
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  dupSumPillApprovedText: {
+    color: '#065F46',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  dupSumPillPending: {
+    backgroundColor: '#DBEAFE',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  dupSumPillPendingText: {
+    color: '#1E40AF',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  dupSumPillUnmatched: {
+    backgroundColor: '#FFEDD5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  dupSumPillUnmatchedText: {
+    color: '#9A3412',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  btnClearApprovedDups: {
+    backgroundColor: '#059669',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  btnClearApprovedDupsText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
 });
