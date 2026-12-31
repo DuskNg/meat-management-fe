@@ -2432,7 +2432,7 @@ export default function DashboardScreen() {
               {!auth.user?.workspaceMember && (
                 <TouchableOpacity
                   style={[styles.portalNotifyBtn, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}
-                  onPress={() => staffSubmissionReviewModalRef.current?.open()}
+                  onPress={() => staffSubmissionReviewModalRef.current?.open(pendingStaffSubmissionCount > 0 ? 'UNPROCESSED' : 'ALL')}
                   activeOpacity={0.7}
                   title="Phân tích hóa đơn & nhập công nợ từ Zalo nhân viên"
                 >
@@ -3472,7 +3472,7 @@ export default function DashboardScreen() {
             {!auth.user?.workspaceMember && (
               <TouchableOpacity
                 style={[styles.portalNotifyBtn, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}
-                onPress={() => staffSubmissionReviewModalRef.current?.open()}
+                onPress={() => staffSubmissionReviewModalRef.current?.open(pendingStaffSubmissionCount > 0 ? 'UNPROCESSED' : 'ALL')}
                 activeOpacity={0.7}
                 title="Phân tích hóa đơn & nhập công nợ từ Zalo nhân viên"
               >
@@ -3556,7 +3556,7 @@ export default function DashboardScreen() {
                 <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Thu nợ hàng loạt</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => staffSubmissionReviewModalRef.current?.open()}>
+              <TouchableOpacity style={styles.pcQuickActionBtn} onPress={() => staffSubmissionReviewModalRef.current?.open(pendingStaffSubmissionCount > 0 ? 'UNPROCESSED' : 'ALL')}>
                 <Text style={styles.pcQuickActionIcon}>🤖</Text>
                 <Text style={styles.pcQuickActionLabel} numberOfLines={1}>Duyệt đơn AI</Text>
                 {pendingStaffSubmissionCount > 0 && (
@@ -4248,7 +4248,7 @@ export default function DashboardScreen() {
                 </View>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.pcStatCardPurple} onPress={() => staffSubmissionReviewModalRef.current?.open()}>
+              <TouchableOpacity style={styles.pcStatCardPurple} onPress={() => staffSubmissionReviewModalRef.current?.open('UNPROCESSED')}>
                 <View style={styles.pcStatRowBetween}>
                   <Text style={styles.pcStatCardLabel} numberOfLines={1}>🤖 Đơn AI chờ duyệt</Text>
                   <Text style={styles.pcStatCountPurple} numberOfLines={1}>{pendingStaffSubmissionCount} đơn</Text>

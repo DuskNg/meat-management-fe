@@ -204,6 +204,7 @@ const InvoiceReviewCard = React.memo(
     isDuplicate,
     onRestoreDuplicate,
     duplicateMatchInfo,
+    sameDayApprovedInfo,
     onJumpToOriginal,
   }) => {
     // Trạng thái theo dõi lỗi tải video để hiện khung fallback thay vì màn hình đen 0:00
@@ -346,6 +347,33 @@ const InvoiceReviewCard = React.memo(
                     ]}
                   >
                     Xem đơn gốc →
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          )}
+
+          {/* Cảnh báo nhanh cho đơn CHƯA LÊN NỢ nếu khách này hôm nay đã có đơn ĐÃ DUYỆT */}
+          {!isApproved && !isDuplicate && sameDayApprovedInfo && (
+            <View style={[styles.duplicateMatchBanner, styles.duplicateMatchBannerPending]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.duplicateMatchTitle, styles.duplicateMatchTitlePending]}>
+                  ⚠️ Khách này hôm nay đã duyệt {sameDayApprovedInfo.approvedCount} đơn — kiểm tra kẻo trùng
+                </Text>
+                {sameDayApprovedInfo.detailText ? (
+                  <Text style={styles.duplicateMatchDetail}>
+                    {sameDayApprovedInfo.detailText}
+                  </Text>
+                ) : null}
+              </View>
+              {sameDayApprovedInfo.approvedSubId && onJumpToOriginal ? (
+                <TouchableOpacity
+                  style={[styles.btnJumpOriginal, styles.btnJumpOriginalPending]}
+                  onPress={() => onJumpToOriginal(sameDayApprovedInfo.approvedSubId, 'APPROVED')}
+                  activeOpacity={0.75}
+                >
+                  <Text style={[styles.btnJumpOriginalText, styles.btnJumpOriginalTextPending]}>
+                    Xem đơn đã duyệt →
                   </Text>
                 </TouchableOpacity>
               ) : null}
@@ -5491,6 +5519,69 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
     return map;
   }, [duplicateSubmissions, activeSubmissions, cardDataMap]);
 
+  // Đối chiếu đơn CHƯA LÊN NỢ với các đơn ĐÃ DUYỆT cùng khách & cùng ngày để cảnh báo trùng ngay trên thẻ
+  const sameDayApprovedMap = useMemo(() => {
+    const map = {};
+    const approvedSubs = activeSubmissions.filter((s) => s.status === 'APPROVED');
+    if (approvedSubs.length === 0) return map;
+
+    const getIdentity = (sub) => {
+      const card = cardDataMap[sub.id];
+      const custId = card?.customer?.id || sub.matchedCustomerId || sub.matchedCustomer?.id || null;
+      const rawName = card?.customer?.name || sub.matchedCustomer?.name || sub.detectedCustomerName || '';
+      const normName = rawName ? removeDiacritics(String(rawName).toLowerCase().trim()).replace(/\s+/g, ' ') : '';
+      return { custId, normName };
+    };
+
+    const getMetrics = (sub) => {
+      const card = cardDataMap[sub.id];
+      const items = (card?.items && card.items.length > 0) ? card.items : (sub.items || []);
+      let totalKg = 0;
+      let totalAmount = 0;
+      for (const it of items) {
+        const q = parseFloat(it.quantity) || 0;
+        const a = parseFloat(it.amount) || (q * (parseFloat(it.price) || 0));
+        totalKg += q;
+        totalAmount += a;
+      }
+      if (card?.orderMode === 'quick') {
+        totalAmount = parseFloat(card.quickAmount) || totalAmount;
+      }
+      return {
+        itemCount: items.length,
+        totalKg: Math.round(totalKg * 100) / 100,
+        totalAmount: Math.round(totalAmount),
+      };
+    };
+
+    const fmtKg = (kg) => (!kg ? '0' : Number(kg).toFixed(2).replace(/\.?0+$/, '').replace('.', ','));
+
+    for (const sub of activeSubmissions) {
+      if (sub.status === 'APPROVED') continue;
+      const dateKey = formatDateOnly(sub.date);
+      const ident = getIdentity(sub);
+      if (!ident.custId && !ident.normName) continue;
+
+      const matchedApproved = approvedSubs.filter((cand) => {
+        if (formatDateOnly(cand.date) !== dateKey) return false;
+        const cIdent = getIdentity(cand);
+        if (ident.custId && cIdent.custId) return ident.custId === cIdent.custId;
+        return Boolean(ident.normName && cIdent.normName && ident.normName === cIdent.normName);
+      });
+      if (matchedApproved.length === 0) continue;
+
+      const first = matchedApproved[0];
+      const m = getMetrics(first);
+      const amountPart = m.totalAmount > 0 ? ` · ${formatCurrency(m.totalAmount)}đ` : '';
+      map[sub.id] = {
+        approvedCount: matchedApproved.length,
+        approvedSubId: first.id,
+        detailText: `Đã duyệt: ${m.itemCount} món · ${fmtKg(m.totalKg)} kg${amountPart}`,
+      };
+    }
+    return map;
+  }, [activeSubmissions, cardDataMap]);
+
   // Tổng hợp số lượng đơn trùng theo trạng thái đối chiếu để hiện thanh tóm tắt đầu tab Đơn trùng
   const duplicateSummary = useMemo(() => {
     const approvedDupIds = [];
@@ -5920,19 +6011,28 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
     });
   };
 
-  // Xóa / Bác bỏ toàn bộ hóa đơn thuộc nhóm tab đang xem (tách riêng đơn chính và đơn trùng)
+  // Xóa / Bác bỏ toàn bộ hóa đơn thuộc đúng tab đang xem (không xóa nhầm đơn ở tab khác)
   const handleRejectAll = () => {
-    const targetList = filterStatus === 'DUPLICATE_SKIPPED' ? duplicateSubmissions : activeSubmissions;
-    if (targetList.length === 0) return;
     const isDupTab = filterStatus === 'DUPLICATE_SKIPPED';
+    const isUnprocessedTab = filterStatus === 'UNPROCESSED';
+    const isApprovedTab = filterStatus === 'APPROVED';
+    const targetList = isDupTab
+      ? duplicateSubmissions
+      : (isUnprocessedTab || isApprovedTab ? filteredSubmissions : activeSubmissions);
+    if (targetList.length === 0) return;
+    const scopeLabel = isDupTab
+      ? 'đơn trùng'
+      : isUnprocessedTab
+        ? 'đơn chưa lên nợ'
+        : isApprovedTab
+          ? 'đơn đã lên nợ'
+          : 'hóa đơn';
     popupModalRef.current?.show({
       type: 'confirm',
-      title: isDupTab
-        ? `Xóa sạch ${targetList.length} đơn trùng?`
-        : `Xóa tất cả ${targetList.length} hóa đơn?`,
+      title: `Xóa tất cả ${targetList.length} ${scopeLabel}?`,
       message: isDupTab
         ? `Bạn có chắc chắn muốn xóa hẳn toàn bộ ${targetList.length} đơn trong mục Đơn trùng không? (Các đơn chính đang chờ duyệt không bị ảnh hưởng.)`
-        : `Bạn có chắc chắn muốn xóa/bỏ qua toàn bộ ${targetList.length} hóa đơn này không? Thao tác này sẽ dọn sạch danh sách hóa đơn gửi về.`,
+        : `Bạn có chắc chắn muốn xóa/bỏ qua toàn bộ ${targetList.length} ${scopeLabel} đang hiển thị ở tab này không?`,
       onConfirm: async () => {
         try {
           setSubmittingBatch(true);
@@ -6261,7 +6361,11 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
                   </TouchableOpacity>
                 )}
 
-                {(filterStatus === 'DUPLICATE_SKIPPED' ? duplicateSubmissions.length : activeSubmissions.length) > 0 && (
+                {(filterStatus === 'DUPLICATE_SKIPPED'
+                  ? duplicateSubmissions.length
+                  : (filterStatus === 'UNPROCESSED' || filterStatus === 'APPROVED'
+                      ? filteredSubmissions.length
+                      : activeSubmissions.length)) > 0 && (
                   <TouchableOpacity
                     style={[
                       styles.btnBatchRejectAll,
@@ -6275,7 +6379,11 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
                     <Text style={[styles.btnBatchRejectAllText, isMobile && styles.btnBatchRejectAllTextMobile]}>
                       {filterStatus === 'DUPLICATE_SKIPPED'
                         ? (isMobile ? '🗑️ Dọn trùng' : `🗑️ Dọn sạch trùng (${duplicateSubmissions.length})`)
-                        : (isMobile ? '🗑️ Xóa hết' : `🗑️ Xóa tất cả (${activeSubmissions.length})`)}
+                        : filterStatus === 'UNPROCESSED'
+                          ? (isMobile ? `🗑️ Xóa (${filteredSubmissions.length})` : `🗑️ Xóa chưa nợ (${filteredSubmissions.length})`)
+                          : filterStatus === 'APPROVED'
+                            ? (isMobile ? `🗑️ Xóa (${filteredSubmissions.length})` : `🗑️ Xóa đã nợ (${filteredSubmissions.length})`)
+                            : (isMobile ? '🗑️ Xóa hết' : `🗑️ Xóa tất cả (${activeSubmissions.length})`)}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -6520,6 +6628,7 @@ const StaffSubmissionReviewModal = forwardRef(({ onRefresh }, ref) => {
                       isDuplicate={sub.status === 'DUPLICATE_SKIPPED'}
                       onRestoreDuplicate={handleRestoreDuplicateCard}
                       duplicateMatchInfo={sub.status === 'DUPLICATE_SKIPPED' ? duplicateMatchMap[sub.id] : null}
+                      sameDayApprovedInfo={sub.status !== 'APPROVED' && sub.status !== 'DUPLICATE_SKIPPED' ? sameDayApprovedMap[sub.id] : null}
                       onJumpToOriginal={handleJumpToOriginal}
                     />
                   );
