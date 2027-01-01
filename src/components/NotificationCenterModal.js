@@ -1,5 +1,5 @@
 // meat-management-fe/src/components/NotificationCenterModal.js
-import React, { useState, useRef, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
 import {
   StyleSheet,
   Text,
@@ -28,6 +28,7 @@ const formatShortDateVN = (isoStr) => {
 const NotificationCenterModal = forwardRef(({
   dueNotifications = [],
   todayPriceSchedules = [],
+  customers = [],
   unbilledDeliveryData = null,
   unsignedDebtsData = null,
   supplierAnomaliesData = null,
@@ -69,6 +70,14 @@ const NotificationCenterModal = forwardRef(({
   };
 
   const hasScheduled = dueNotifications.length > 0 || todayPriceSchedules.length > 0;
+  // Bảng tra nhanh tên khách hàng theo ID cho danh sách lịch cập nhật giá thịt
+  const customerNameMap = useMemo(() => {
+    const map = new Map();
+    (customers || []).forEach((c) => {
+      if (c && c.id) map.set(c.id, c.name || '');
+    });
+    return map;
+  }, [customers]);
   const hasDelivery = Boolean(unbilledDeliveryData?.unbilledCount > 0);
   const unsignedItems = unsignedDebtsData?.items || [];
   const hasUnsignedDebts = unsignedItems.length > 0;
@@ -130,25 +139,57 @@ const NotificationCenterModal = forwardRef(({
                 </View>
               ))}
 
-              {todayPriceSchedules.map((sched) => (
-                <TouchableOpacity
-                  key={sched.id}
-                  style={[styles.itemCard, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}
-                  onPress={() => closeAndRun(onOpenScheduledPriceUpdates)}
-                  activeOpacity={0.75}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.itemTitle, { color: '#065F46' }]}>
-                      {sched.status === 'APPLIED'
-                        ? `✅ Lịch giá thịt hôm nay đã áp dụng (${(sched.items || []).length} món)`
-                        : sched.status === 'FAILED'
-                          ? '❌ Lịch giá thịt hôm nay bị lỗi'
-                          : `⏳ Lịch cập nhật giá thịt hôm nay (${(sched.items || []).length} món)`}
-                    </Text>
-                  </View>
-                  <Text style={styles.arrowText}>Xem ➔</Text>
-                </TouchableOpacity>
-              ))}
+              {todayPriceSchedules.map((sched) => {
+                // Ánh xạ ID khách hàng sang tên hiển thị rõ ràng
+                const custIds = Array.isArray(sched.customerIds) ? sched.customerIds : [];
+                let targetLabel = 'Giá chung mặc định';
+                if (sched.scope === 'CUSTOMER' && custIds.length > 0) {
+                  const resolvedNames = custIds
+                    .map((cid) => customerNameMap.get(cid))
+                    .filter(Boolean);
+                  if (resolvedNames.length === 0) {
+                    targetLabel = `${custIds.length} khách hàng`;
+                  } else if (resolvedNames.length <= 2) {
+                    targetLabel = resolvedNames.join(', ');
+                  } else {
+                    targetLabel = `${resolvedNames.slice(0, 2).join(', ')} +${resolvedNames.length - 2} khách`;
+                  }
+                }
+                const itemsArr = Array.isArray(sched.items) ? sched.items : [];
+                const itemsPreview = itemsArr
+                  .slice(0, 4)
+                  .map((it) => {
+                    const pNum = Number(it.newPrice || 0);
+                    const pText = pNum >= 1000 && pNum % 1000 === 0 ? `${pNum / 1000}k` : `${pNum.toLocaleString('vi-VN')}đ`;
+                    return `${it.productName || 'Thịt'} ${pText}`;
+                  })
+                  .join(' · ') + (itemsArr.length > 4 ? ` +${itemsArr.length - 4}` : '');
+
+                return (
+                  <TouchableOpacity
+                    key={sched.id}
+                    style={[styles.itemCard, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}
+                    onPress={() => closeAndRun(onOpenScheduledPriceUpdates)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.itemTitle, { color: '#065F46' }]}>
+                        {sched.status === 'APPLIED'
+                          ? `✅ ${targetLabel} — Đã áp dụng giá (${itemsArr.length} món)`
+                          : sched.status === 'FAILED'
+                            ? `❌ ${targetLabel} — Lịch giá thịt bị lỗi`
+                            : `⏳ ${targetLabel} — Chờ áp dụng giá (${itemsArr.length} món)`}
+                      </Text>
+                      {!!itemsPreview && (
+                        <Text style={{ fontSize: 11.5, color: '#047857', marginTop: 2 }} numberOfLines={2}>
+                          {itemsPreview}
+                        </Text>
+                      )}
+                    </View>
+                    <Text style={styles.arrowText}>Xem ➔</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           )}
 

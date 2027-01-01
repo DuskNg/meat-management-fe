@@ -4516,6 +4516,7 @@ export default function DashboardScreen() {
         ref={notificationCenterModalRef}
         dueNotifications={dueNotifications}
         todayPriceSchedules={todayPriceSchedules}
+        customers={customersResponse?.data || []}
         unbilledDeliveryData={unbilledDeliveryData}
         unsignedDebtsData={unsignedDebtsData}
         supplierAnomaliesData={supplierAnomaliesData}
